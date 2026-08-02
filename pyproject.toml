@@ -1,0 +1,93 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uranodyne"
+version = "1.0.0"
+description = "URANODYNE — IrenBLink multi-wavelength astrophysical analysis built on the FITA format"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [
+    { name = "FITA / URANODYNE Project" },
+]
+keywords = ["astronomy", "fits", "imaging", "multi-wavelength", "pipeline", "proper-motion"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+]
+
+dependencies = [
+    "numpy>=1.22",
+    "astropy>=5.0",
+    "fita>=1.0.0",
+]
+
+[project.optional-dependencies]
+pipeline = [
+    "scipy>=1.8",
+    "astroquery>=0.4.7",
+    "reproject>=0.9",
+    "photutils>=1.5",
+    "matplotlib>=3.5",
+]
+sed = [
+    "matplotlib>=3.5",
+    "openpyxl>=3.0",
+    "scipy>=1.8",
+]
+psd = [
+    "psd-tools>=1.9",
+    "Pillow>=9.0",
+]
+ds9 = [
+    "pyds9>=1.8",
+]
+all = [
+    "scipy>=1.8",
+    "astroquery>=0.4.7",
+    "reproject>=0.9",
+    "photutils>=1.5",
+    "matplotlib>=3.5",
+    "openpyxl>=3.0",
+    "psd-tools>=1.9",
+    "Pillow>=9.0",
+]
+dev = [
+    "pytest>=7",
+    "pytest-cov",
+    "scipy>=1.8",
+    "astroquery>=0.4.7",
+    "reproject>=0.9",
+    "photutils>=1.5",
+    "matplotlib>=3.5",
+    "openpyxl>=3.0",
+]
+
+[project.scripts]
+uranodyne = "uranodyne.cli:main"
+
+# This pyproject.toml lives INSIDE the package directory (uranodyne/), so a
+# `packages.find` with where=["."] scans uranodyne/ itself and discovers its
+# SUBDIRECTORIES — pipeline, plugins, instrument_db — as top-level packages,
+# while never finding `uranodyne` at all.  That is what shipped: `import
+# uranodyne` failed everywhere except the repo root, and `import pipeline` /
+# `import plugins` leaked into the global namespace.
+# Declare the mapping explicitly instead of discovering it.
+[tool.setuptools]
+packages = [
+    "uranodyne",
+    "uranodyne.pipeline",
+    "uranodyne.plugins",
+]
+
+[tool.setuptools.package-dir]
+uranodyne = "."
+
+[tool.setuptools.package-data]
+uranodyne = [
+    "instrument_db/*.json",
+]

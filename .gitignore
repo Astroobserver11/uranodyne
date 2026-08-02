@@ -1,0 +1,30 @@
+# uranodyne is the science stack; the FITA format kernel is a separate repo.
+
+# ── data products, not source ───────────────────────────────────────────────
+*.fita
+*.fits
+*.h5
+*.zarr/
+skyview_cache/
+instrument_db/*.cache
+
+# ── build / packaging ───────────────────────────────────────────────────────
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+*.so
+
+# ── tooling ─────────────────────────────────────────────────────────────────
+.pytest_cache/
+.ipynb_checkpoints/
+.coverage
+.venv/
+venv/
+
+# ── editor / OS ─────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
