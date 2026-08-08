@@ -1,0 +1,112 @@
+name: publish
+
+# Trusted Publishing (OIDC) -- no API token exists anywhere. See the twin of
+# this file in MWVO_FITA for the full reasoning; the short version is that a
+# procedure requiring a human to move a 200-character secret through a terminal
+# by hand is a procedure that keeps failing, so the secret is removed.
+#
+# ── ONE-TIME SETUP, no secrets involved ──────────────────────────────────────
+# On https://test.pypi.org/manage/account/publishing/ add a PENDING publisher:
+#
+#     TestPyPI Project Name : uranodyne
+#     Owner                 : Astroobserver11
+#     Repository name       : uranodyne
+#     Workflow name         : publish.yml
+#     Environment name      : testpypi        (or: pypi on pypi.org)
+#
+# URANODYNE depends on mwvo-fita, so mwvo-fita must reach the index FIRST or
+# this build cannot resolve its own dependency. Publish the format, then the
+# engine -- FITA is the noun, UranoDyne is the verb, and the dependency never
+# runs the other way.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Where to publish"
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+  release:
+    types: [published]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade pip build twine
+
+      - name: Build wheel AND sdist
+        # Both. `build --wheel` alone yields a half release, twine check passes
+        # on what is present, the index accepts it, and the version number is
+        # IMMUTABLE -- so the mistake is permanent.
+        run: python -m build
+
+      - name: Validate metadata and README rendering
+        run: python -m twine check dist/*
+
+      - name: Confirm both artifact kinds are present
+        run: |
+          test -n "$(ls dist/*.whl 2>/dev/null)"    || { echo "::error::no wheel built"; exit 1; }
+          test -n "$(ls dist/*.tar.gz 2>/dev/null)" || { echo "::error::no sdist built"; exit 1; }
+          ls -la dist/
+
+      - name: The dependency must name the RIGHT distribution
+        # `fita` on PyPI is an unrelated project (liuwen, v0.0.1). This package
+        # shipped depending on it, which resolves to a stranger's code or fails
+        # outright. Assert the corrected name so the defect cannot return.
+        run: |
+          python - <<'PY'
+          import glob, zipfile, sys
+          whl = glob.glob("dist/*.whl")[0]
+          z = zipfile.ZipFile(whl)
+          meta = z.read([n for n in z.namelist() if n.endswith("METADATA")][0]).decode()
+          reqs = [l for l in meta.splitlines() if l.startswith("Requires-Dist:")]
+          bad = [r for r in reqs if r.split(":")[1].strip().split()[0] == "fita"]
+          if bad:
+              sys.exit("::error::depends on the WRONG distribution: %s -- must be mwvo-fita" % bad)
+          if not any("mwvo-fita" in r for r in reqs):
+              sys.exit("::error::mwvo-fita missing from Requires-Dist")
+          print("dependency ok:", [r for r in reqs if "mwvo-fita" in r])
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  testpypi:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    needs: build
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

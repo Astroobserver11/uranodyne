@@ -10,20 +10,36 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
 authors = [
-    { name = "FITA / URANODYNE Project" },
+    { name = "Ignacio A. Cisneros", email = "astroobserver88@gmail.com" },
 ]
-keywords = ["astronomy", "fits", "imaging", "multi-wavelength", "pipeline", "proper-motion"]
+maintainers = [
+    { name = "Ignacio A. Cisneros", email = "astroobserver88@gmail.com" },
+]
+keywords = ["astronomy", "fits", "imaging", "multi-wavelength", "pipeline", "proper-motion",
+            "interstellar-medium", "blink-comparison"]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Astronomy",
     "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
 ]
 
 dependencies = [
     "numpy>=1.22",
     "astropy>=5.0",
-    "fita>=1.0.0",
+    # The DISTRIBUTION is `mwvo-fita`; the IMPORT is `fita`. This line read
+    # "fita>=1.0.0", which resolves to an UNRELATED project on PyPI (liuwen's
+    # v0.0.1). Left as it was, `pip install uranodyne` either fails resolution
+    # or -- if that project ever ships a 1.x -- silently installs a stranger's
+    # package and dies at import. Broken on arrival, in the confusing way.
+    "mwvo-fita>=1.5.0",
 ]
 
 [project.optional-dependencies]
@@ -69,6 +85,14 @@ dev = [
 
 [project.scripts]
 uranodyne = "uranodyne.cli:main"
+
+# Sub-tables come after every plain [project] key -- placing this earlier makes
+# it silently absorb whatever follows. Cost a failed build on the fita side.
+[project.urls]
+Homepage      = "https://github.com/Astroobserver11/uranodyne"
+Repository    = "https://github.com/Astroobserver11/uranodyne"
+"FITA format"  = "https://github.com/Astroobserver11/MWVO_FITA"
+Issues        = "https://github.com/Astroobserver11/uranodyne/issues"
 
 # This pyproject.toml lives INSIDE the package directory (uranodyne/), so a
 # `packages.find` with where=["."] scans uranodyne/ itself and discovers its
