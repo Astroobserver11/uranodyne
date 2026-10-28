@@ -1,0 +1,72 @@
+# UranoDyne Configuration
+# Edit this file before running the pipeline.
+# Do not commit local path overrides — use config.local.yaml (gitignored).
+
+# ─── Target field ────────────────────────────────────────────────────────────
+target:
+  name: Rho Ophiuchi          # Human-readable label
+  ra_deg: 246.48              # J2000 right ascension in degrees
+  dec_deg: -24.38             # J2000 declination in degrees
+  field_arcmin: 60.0          # IrenBLink field size in arcminutes
+
+# ─── Local paths ─────────────────────────────────────────────────────────────
+paths:
+  data_dir: data              # Raw FITS downloads (populated by retrieve)
+  output_dir: output          # IrenBLink products (FITS MEF + PNG)
+  catalogue_dir: catalogues   # Source catalogues (Module Ic)
+
+# ─── Survey configuration ────────────────────────────────────────────────────
+surveys:
+  dss:
+    bands: [DSS1 Red, DSS1 Blue, DSS2 Red, DSS2 Blue, DSS2 IR]
+    pixels: 1000
+  wise:
+    bands: [WISE 3.4, WISE 4.6, WISE 12, WISE 22]
+    pixels: 1000
+  twomass:
+    bands: [2MASS-J, 2MASS-H, 2MASS-K]
+    pixels: 1000
+  panstarrs:
+    bands: [PS1 g, PS1 r, PS1 i, PS1 z, PS1 y]
+    pixels: 1000
+
+# ─── Registration ─────────────────────────────────────────────────────────────
+registration:
+  reference: 2MASS-J          # Astrometric reference band
+  max_control_points: 50      # astroalign max control points
+  min_matches: 8              # Minimum star matches required
+
+# ─── Composite products ───────────────────────────────────────────────────────
+composite:
+  rab_alpha: true             # DSS (Red avg Blue) + alpha
+  wise_short: true            # WISE (W2, avg, W1) + alpha
+  wise_long: true             # WISE (W4, avg, W3) + alpha
+  twomass_jhk: true           # 2MASS (J, H, K) + alpha
+  stretch: asinh              # Stretch function: asinh | linear | log | sqrt
+  pct_low: 0.5                # Lower percentile clip
+  pct_high: 99.5              # Upper percentile clip
+
+# ─── IWW / WWA context images (Module Ib) ────────────────────────────────────
+context_images:
+  iww:
+    enabled: false            # Set true to produce IWW
+    field_deg: 12.0           # IWW field in degrees (1.5–12°)
+    pixels: 2700              # Standard width
+    recipe: wwa               # wwa = Mellinger+Planck+IRIS+ROSAT (preferred at 12°)
+                              # dss2 = DSS2+WISE (preferred at 3°)
+  wwa:
+    enabled: false            # Set true to produce WWA
+    field_deg: 29.0           # WWA field in degrees (20–40°)
+    pixels: 2700              # Standard width
+
+# ─── External tools ───────────────────────────────────────────────────────────
+ds9:
+  auto_launch: true
+  frame_mode: blink
+
+wwt:
+  enabled: false
+
+# ─── Logging ──────────────────────────────────────────────────────────────────
+logging:
+  level: INFO                 # DEBUG | INFO | WARNING | ERROR
