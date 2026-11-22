@@ -206,6 +206,31 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
 
 ---
 
+### SESSION 3 — 2026-11-22
+#### Accomplished
+- Assessed SPHEREx DR1 and Euclid DR1 (IRSA, Nov 2026) for MWVO: SPHEREx high value
+  (ice/PAH maps of Rho Oph, spectral blink frames, IWW/WWA cube); Euclid low for the
+  Galactic plane (Rho Oph b≈+17°, outside Euclid Wide).
+- Wrote `docs/irsa-dr1-integration.md` (access routes, collections, L2 layout, Euclid S3,
+  confidence tags, ATOP verification checklist).
+- Added `pipeline/irsa.py` (Acquire): SIA2 discovery (`spherex_dr1`, `spherex_dr1_cube`),
+  cached cutouts with retries, L2 reader with per-pixel wavelength, two-mask rule,
+  per-frame reprojection, σ-clipped mosaics + coverage, τ/emission maps flagged
+  uncorrected, cube reader, Euclid DR1 anonymous-S3 helpers, lazy FITA bridge, CLI.
+- Added `tests/test_irsa.py` — 12 offline tests pass (synthetic MEFs).
+- `config.yaml`: new `irsa:` block (disabled). `pyproject.toml`: `irsa` extra.
+- Upgraded skill `spherex-ice-mapping` to v2 (DR1) under `skills/`, packaged zip.
+- Dispatch for ATOP/BTOP/CTOP: `dispatch/DISPATCH-2026-11-22-skills-upgrade.md`.
+#### Issues encountered
+- Cloud session could not fetch IRSA pages directly (fetch tool DNS-blocked; curl denied
+  by permission classifier), so facts come from web-search summaries + QR knowledge;
+  unverified items are tagged [P]/[?].
+- No live Claude session on ATOP/BTOP/CTOP — dispatch left as a repo file.
+#### Pending
+- ATOP verification run (dispatch steps 1–6); update `VERIFICATION` tags.
+- First Rho Oph DR1 H₂O/CO₂/PAH maps once verified.
+- Install skill v2 on all machines.
+
 ## Pending Work
 
 ### Immediate — before first pipeline run
@@ -281,4 +306,4 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
 ---
 
 *Journal maintained collaboratively by Ignacio (MWVO) and Claude (Sonnet 4.6)*
-*Next entry: after first successful pipeline run on ATOP*
+*Next entry: after ATOP verification of pipeline/irsa.py and first pipeline run*

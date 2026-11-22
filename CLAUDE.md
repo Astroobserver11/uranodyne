@@ -35,7 +35,7 @@ Related repos:
 
 | Stratum | Modules | What it does |
 |---|---|---|
-| **Acquire** | `skyview`, `surveys`, `hips`, `local_survey`, `hi4pi`, `edenhofer` | sky position → real bytes on disk |
+| **Acquire** | `skyview`, `surveys`, `hips`, `local_survey`, `hi4pi`, `edenhofer`, `irsa` | sky position → real bytes on disk |
 | **Co-register** | `reproject`, `register`, `blink`, `irenblink` | many bands and epochs → one frame, aligned to sub-pixel |
 | **Measure** | `calibration`, `photometry`, `sed_analysis`, `xray_absorption`, `paci` | aligned pixels → physical quantities with uncertainty and anchor class |
 | **Emit** | `export`, `plugins/{ds9, samp_ds9, qfitsview}` | viewers, plots, animations, products |
@@ -81,6 +81,7 @@ uranodyne/
 │   ├── local_survey.py  ← Local FITS archive integration
 │   ├── hi4pi.py         ← HI4PI 21cm survey
 │   ├── edenhofer.py     ← Edenhofer 2023 dust distances
+│   ├── irsa.py          ← SPHEREx DR1 / Euclid DR1 retrieval + ice/PAH maps
 │   ├── reproject.py     ← WCS grid reprojection
 │   ├── register.py      ← Sub-pixel registration (astroalign + reproject)
 │   └── blink.py         ← Blink comparator logic
@@ -271,6 +272,8 @@ of the multi-wavelength data manifold to guide the astronomer's eye.
 7. Implement CMD feature 1: adaptive blink rate in `pipeline/blink.py`
 8. Implement CMD feature 2: difference overlay in `pipeline/blink.py`
 9. Write `pipeline/catalogue.py` (Phase Ic)
+10. Verify `pipeline/irsa.py` on ATOP (see `dispatch/DISPATCH-2026-11-22-skills-upgrade.md`),
+    then build Rho Oph SPHEREx DR1 H₂O / CO₂ / PAH maps
 
 ---
 
@@ -331,4 +334,4 @@ After every Claude Code session, append an entry to JOURNAL.md:
 
 *CLAUDE.md maintained by Claude (Sonnet 4.6) in collaboration with Ignacio / MWVO*
 *Place this file in the root of the UranoDyne repo before opening with Claude Code*
-*Last updated: 2026-10-28 — Session 2 context image taxonomy + GitHub push*
+*Last updated: 2026-11-22 — Session 3 SPHEREx/Euclid DR1 integration + skill v2*
