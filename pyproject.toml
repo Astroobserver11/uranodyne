@@ -55,6 +55,13 @@ sed = [
     "openpyxl>=3.0",
     "scipy>=1.8",
 ]
+irsa = [
+    "astroquery>=0.4.7",
+    "pyvo>=1.4",
+    "reproject>=0.9",
+    "s3fs>=2023.1",
+    "pyyaml>=6.0",
+]
 psd = [
     "psd-tools>=1.9",
     "Pillow>=9.0",

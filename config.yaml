@@ -59,6 +59,25 @@ context_images:
     field_deg: 29.0           # WWA field in degrees (20–40°)
     pixels: 2700              # Standard width
 
+# ─── IRSA DR1 (SPHEREx / Euclid) — pipeline/irsa.py ──────────────────────────
+# See docs/irsa-dr1-integration.md. Collection names confirmed by IRSA docs
+# search 2026-11-20; collections and L2 cutout syntax verified live 2026-11-28.
+irsa:
+  spherex:
+    enabled: false            # Set true to add SPHEREx DR1 to the run
+    collection: spherex_dr1   # L2 spectral images (do not mix with spherex_qr*)
+    cube_collection: spherex_dr1_cube   # all-sky cube, 102 channels
+    cache_dir: data/spherex
+    cutout_template: "{url}?center={ra:.6f},{dec:.6f}&size={size_deg:.5f}"
+    max_frames: 50
+    retries: 4
+    features: [H2O, CO2, CO, PAH]       # see irsa.FEATURES / FEATURES_DR1_NARROW
+    narrow_ranges: true       # DR1 has >=2 passes: sample features near LVF peak
+  euclid:
+    enabled: false            # Rho Oph (b~+17 deg) is outside the Euclid Wide footprint
+    bucket: nasa-irsa-euclid-dr1
+    prefix: dr1/
+
 # ─── External tools ───────────────────────────────────────────────────────────
 ds9:
   auto_launch: true

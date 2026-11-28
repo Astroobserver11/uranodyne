@@ -206,6 +206,51 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
 
 ---
 
+### SESSION 3 — 2026-11-22
+#### Accomplished
+- Assessed SPHEREx DR1 and Euclid DR1 (IRSA, Nov 2026) for MWVO: SPHEREx high value
+  (ice/PAH maps of Rho Oph, spectral blink frames, IWW/WWA cube); Euclid low for the
+  Galactic plane (Rho Oph b≈+17°, outside Euclid Wide).
+- Wrote `docs/irsa-dr1-integration.md` (access routes, collections, L2 layout, Euclid S3,
+  confidence tags, ATOP verification checklist).
+- Added `pipeline/irsa.py` (Acquire): SIA2 discovery (`spherex_dr1`, `spherex_dr1_cube`),
+  cached cutouts with retries, L2 reader with per-pixel wavelength, two-mask rule,
+  per-frame reprojection, σ-clipped mosaics + coverage, τ/emission maps flagged
+  uncorrected, cube reader, Euclid DR1 anonymous-S3 helpers, lazy FITA bridge, CLI.
+- Added `tests/test_irsa.py` — 12 offline tests pass (synthetic MEFs).
+- `config.yaml`: new `irsa:` block (disabled). `pyproject.toml`: `irsa` extra.
+- Upgraded skill `spherex-ice-mapping` to v2 (DR1) under `skills/`, packaged zip.
+- Dispatch for ATOP/BTOP/CTOP: `dispatch/DISPATCH-2026-11-22-skills-upgrade.md`.
+#### Issues encountered
+- Cloud session could not fetch IRSA pages directly (fetch tool DNS-blocked; curl denied
+  by permission classifier), so facts come from web-search summaries + QR knowledge;
+  unverified items are tagged [P]/[?].
+- No live Claude session on ATOP/BTOP/CTOP — dispatch left as a repo file.
+#### Pending
+- ATOP verification run (dispatch steps 1–6); update `VERIFICATION` tags.
+- First Rho Oph DR1 H₂O/CO₂/PAH maps once verified.
+- Install skill v2 on all machines.
+
+#### Addendum 2026-11-28 — live IRSA check (PR #1)
+- Ran dispatch steps 3–6 against IRSA from the cloud session (ATOP not attached).
+- Confirmed: DR1 collections (qr2 gone; dr1_deep/dr1_cal new), 515 L2 frames over
+  Rho Oph, cutout syntax, EXTNAMEs (EPSF not PSF), MSKN flag keys, cube = HPX HiPS
+  order-5 tiles 12.88″ (no cutouts), Euclid DR1 in SIA2 + S3.
+- Fixed: SIP disabled for spectral WCS (was shifting λ ~0.007 µm); bandwidth map;
+  DR1 artifact bits masked; per-file flag cross-check; tiered background fallback
+  (SOURCE = 100% in Rho Oph); no retries on HTTP 4xx; remote cube plane reads.
+- Tests 12 → 18, all pass. Remaining: ATOP conda-env end-to-end run.
+
+#### Addendum 2026-11-28 (later) — ATOP verification complete
+- Guided step-by-step on ATOP (Anaconda Prompt). Repo is `C:\Users\astro\uranodyne_repo`
+  (CLAUDE.md path corrected). No `uranodyne` env existed; base conda is healthy.
+- `conda create -n uranodyne python=3.11` → 3.11.15; `pip install -e MWVO_FITA` (1.5.0);
+  `pip install -e ".[irsa,pipeline,dev]"`.
+- Results: 18/18 tests; discover 515 DR1 frames; fetch 2 × 8.8 MB cutouts with λ
+  1.137–1.293 µm (D2) and 3.866–4.055 µm (D5), ~1.5 % fit-masked; cube planes at
+  3.033/3.293/4.257 µm from tile NPIX 10745 (target at x=233, y=138).
+- Blockers 1 (conda) and 4 (fita) resolved. Discover table narrowed for the console.
+
 ## Pending Work
 
 ### Immediate — before first pipeline run
@@ -281,4 +326,4 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
 ---
 
 *Journal maintained collaboratively by Ignacio (MWVO) and Claude (Sonnet 4.6)*
-*Next entry: after first successful pipeline run on ATOP*
+*Next entry: after ATOP verification of pipeline/irsa.py and first pipeline run*

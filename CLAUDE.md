@@ -35,7 +35,7 @@ Related repos:
 
 | Stratum | Modules | What it does |
 |---|---|---|
-| **Acquire** | `skyview`, `surveys`, `hips`, `local_survey`, `hi4pi`, `edenhofer` | sky position → real bytes on disk |
+| **Acquire** | `skyview`, `surveys`, `hips`, `local_survey`, `hi4pi`, `edenhofer`, `irsa` | sky position → real bytes on disk |
 | **Co-register** | `reproject`, `register`, `blink`, `irenblink` | many bands and epochs → one frame, aligned to sub-pixel |
 | **Measure** | `calibration`, `photometry`, `sed_analysis`, `xray_absorption`, `paci` | aligned pixels → physical quantities with uncertainty and anchor class |
 | **Emit** | `export`, `plugins/{ds9, samp_ds9, qfitsview}` | viewers, plots, animations, products |
@@ -81,6 +81,7 @@ uranodyne/
 │   ├── local_survey.py  ← Local FITS archive integration
 │   ├── hi4pi.py         ← HI4PI 21cm survey
 │   ├── edenhofer.py     ← Edenhofer 2023 dust distances
+│   ├── irsa.py          ← SPHEREx DR1 / Euclid DR1 retrieval + ice/PAH maps
 │   ├── reproject.py     ← WCS grid reprojection
 │   ├── register.py      ← Sub-pixel registration (astroalign + reproject)
 │   └── blink.py         ← Blink comparator logic
@@ -117,7 +118,7 @@ uranodyne/
 conda activate uranodyne
 ```
 **Python:** 3.11
-**Working directory:** C:\Users\astro\UranoDyne\
+**Working directory:** C:\Users\astro\uranodyne_repo\  (git clone; editable install)
 
 **Key rule:** One command at a time. Paste output before proceeding to next step.
 Ignacio is learning the environment — do not chain commands without confirmation.
@@ -247,23 +248,22 @@ of the multi-wavelength data manifold to guide the astronomer's eye.
 
 ## Current Blockers
 
-1. **conda env setup on ATOP** — base env was corrupted (mid-transaction abort);
-   fix: `conda install --revision 0` → `conda clean --all` → recreate uranodyne env.
-   Status: unconfirmed.
+1. ~~**conda env setup on ATOP**~~ — RESOLVED 2026-11-28: base env healthy;
+   `conda create -n uranodyne python=3.11` succeeded (Python 3.11.15).
 
 2. **pyds9 on Windows** — requires manual XPA build. Defer until DS9 confirmed working.
 
 3. **astrometry.net on Windows** — best via WSL or chocolatey. Defer until needed.
 
-4. **fita package** — uranodyne.pipeline.IrenBLink imports fita; fita must be installed
-   separately. Confirm fita is installable before running pipeline.
+4. ~~**fita package**~~ — RESOLVED 2026-11-28: `pip install -e C:\Users\astro\MWVO_FITA`
+   (mwvo-fita 1.5.0), then `pip install -e ".[irsa,pipeline,dev]"` in uranodyne_repo.
 
 ---
 
 ## What To Work On Next (priority order)
 
-1. Verify conda `uranodyne` env is healthy and all packages install cleanly
-2. Install fita package from MWVO_FITA repo
+1. ~~Verify conda `uranodyne` env~~ — done 2026-11-28
+2. ~~Install fita package from MWVO_FITA repo~~ — done 2026-11-28
 3. Run `python -m uranodyne.cli` on Rho Ophiuchi and confirm FITS files land in `data/`
 4. Verify sub-pixel registration to 2MASS J
 5. Verify 4 IrenBLink composite products in `output/`
@@ -271,6 +271,8 @@ of the multi-wavelength data manifold to guide the astronomer's eye.
 7. Implement CMD feature 1: adaptive blink rate in `pipeline/blink.py`
 8. Implement CMD feature 2: difference overlay in `pipeline/blink.py`
 9. Write `pipeline/catalogue.py` (Phase Ic)
+10. ~~Verify `pipeline/irsa.py` on ATOP~~ — done 2026-11-28 (tests, discover, fetch, cube);
+    next: build Rho Oph SPHEREx DR1 H₂O / CO₂ / PAH maps
 
 ---
 
@@ -331,4 +333,4 @@ After every Claude Code session, append an entry to JOURNAL.md:
 
 *CLAUDE.md maintained by Claude (Sonnet 4.6) in collaboration with Ignacio / MWVO*
 *Place this file in the root of the UranoDyne repo before opening with Claude Code*
-*Last updated: 2026-10-28 — Session 2 context image taxonomy + GitHub push*
+*Last updated: 2026-11-22 — Session 3 SPHEREx/Euclid DR1 integration + skill v2*
