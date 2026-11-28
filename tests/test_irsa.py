@@ -242,3 +242,35 @@ def test_read_cube_hpx_wave_tab(tmp_path: Path) -> None:
     cube, wav, cw = irsa.read_spherex_cube(p)
     assert cube.shape == (n, 8, 8) and cw.wcs.ctype[0] == "RA---HPX"
     assert wav[0] == pytest.approx(0.753, abs=1e-4) and wav[-1] == pytest.approx(4.988, abs=1e-4)
+
+
+def test_build_feature_maps_one_pass_galactic_grid(tmp_path: Path) -> None:
+    tau_true = 0.4
+    f_co2, f_pah = irsa.FEATURES_DR1_NARROW["CO2"], irsa.FEATURES_DR1_NARROW["PAH"]
+    frames = [_frame(10.0 * np.exp(-tau_true), 4.27), _frame(10.0, f_co2.cont_lo_um),
+              _frame(10.0, f_co2.cont_hi_um), _frame(13.0, 3.285),
+              _frame(10.0, f_pah.cont_lo_um), _frame(10.0, f_pah.cont_hi_um)]
+    w, shape = irsa.galactic_target_wcs(RA, DEC, 1.0)
+    assert w.wcs.ctype[0] == "GLON-TAN" and shape == (10, 10)
+    res = irsa.build_feature_maps(frames, [f_co2, f_pah], w, shape)
+    assert np.nanmedian(res["CO2"]["map"]) == pytest.approx(tau_true, abs=1e-5)
+    assert np.nanmedian(res["PAH"]["map"]) == pytest.approx(3.0, abs=1e-5)
+    assert np.nanmedian(res["CO2"]["line_wavelength_um"]) == pytest.approx(4.27, abs=1e-5)
+    assert res["PAH"]["uncorrected"] is True and res["CO2"]["n_frames"] == 6
+    out = irsa.write_feature_fits(res["CO2"], w, tmp_path / "co2.fits")
+    with fits.open(out) as h:
+        assert {"COVERAGE", "LINE", "CONT_LO", "CONT_HI", "LINE_WAV", "COV_LO", "COV_HI"} \
+            <= {x.name for x in h}
+    pytest.importorskip("matplotlib")
+    png = irsa.write_feature_png(res["PAH"], w, tmp_path / "pah.png")
+    assert png.stat().st_size > 1000
+
+
+def test_rows_for_bands_selects_detectors() -> None:
+    from astropy.table import Table
+
+    t = Table({"em_min": [0.75e-6, 2.42e-6, 3.81e-6, 4.41e-6],
+               "em_max": [1.10e-6, 3.82e-6, 4.43e-6, 5.01e-6]})
+    bands = irsa.feature_bands([irsa.FEATURES_DR1_NARROW["CO2"]])
+    kept = irsa.rows_for_bands(t, bands)
+    assert len(kept) == 2      # D5 (line, cont_lo, cont_hi start) and D6 (cont_hi 4.40-4.50)

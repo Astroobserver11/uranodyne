@@ -614,9 +614,160 @@ def write_feature_fits(result: Mapping[str, Any], target_wcs: Any, path: Path,
         fits.PrimaryHDU(np.asarray(result["map"], np.float32), header=hdr),
         fits.ImageHDU(np.asarray(result["coverage"], np.int16), header=hdr, name="COVERAGE"),
     ])
+    for name in ("line", "cont_lo", "cont_hi", "line_wavelength_um"):
+        if name in result:
+            hdus.append(fits.ImageHDU(np.asarray(result[name], np.float32), header=hdr,
+                                      name=name.upper()[:8]))
+    for name in ("coverage_cont_lo", "coverage_cont_hi"):
+        if name in result:
+            hdus.append(fits.ImageHDU(np.asarray(result[name], np.int16), header=hdr,
+                                      name=("COV_" + name.split("_", 2)[2]).upper()))
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     hdus.writeto(path, overwrite=True)
+    return path
+
+
+# ── Streaming multi-feature maps (one pass over the frames) ─────────────────
+
+def galactic_target_wcs(ra_deg: float, dec_deg: float, size_arcmin: float,
+                        pixel_arcsec: float = SPHEREX_PIXEL_SCALE_ARCSEC
+                        ) -> tuple[Any, tuple[int, int]]:
+    """Square Galactic (l, b) TAN grid centred on an ICRS position (MWVO ISM frame)."""
+    from astropy.coordinates import SkyCoord
+    from astropy.wcs import WCS
+
+    g = SkyCoord(ra_deg, dec_deg, unit="deg", frame="icrs").galactic
+    n = int(np.ceil(size_arcmin * 60.0 / pixel_arcsec))
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["GLON-TAN", "GLAT-TAN"]
+    w.wcs.crval = [g.l.deg, g.b.deg]
+    w.wcs.crpix = [(n + 1) / 2.0, (n + 1) / 2.0]
+    w.wcs.cdelt = [-pixel_arcsec / 3600.0, pixel_arcsec / 3600.0]
+    return w, (n, n)
+
+
+def feature_bands(features: Iterable[SpectralFeature]) -> dict[str, tuple[float, float]]:
+    """Every wavelength band the features need, keyed ``<feature>:line|cont_lo|cont_hi``."""
+    bands: dict[str, tuple[float, float]] = {}
+    for f in features:
+        hw = f.cont_halfwidth_um
+        bands[f"{f.name}:line"] = f.band_um
+        bands[f"{f.name}:cont_lo"] = (f.cont_lo_um - hw, f.cont_lo_um + hw)
+        bands[f"{f.name}:cont_hi"] = (f.cont_hi_um - hw, f.cont_hi_um + hw)
+    return bands
+
+
+def rows_for_bands(table: Any, bands: Mapping[str, tuple[float, float]]) -> Any:
+    """Keep SIA2 rows whose detector range (em_min..em_max, metres) overlaps any band."""
+    if not {"em_min", "em_max"} <= set(table.colnames):
+        return table
+    lo = np.asarray(table["em_min"]) * 1e6
+    hi = np.asarray(table["em_max"]) * 1e6
+    keep = np.zeros(len(table), bool)
+    for b_lo, b_hi in bands.values():
+        keep |= (hi >= b_lo) & (lo <= b_hi)
+    return table[keep]
+
+
+def build_feature_maps(
+    paths_or_frames: Iterable[Path | SpherexL2Frame],
+    features: Sequence[SpectralFeature],
+    target_wcs: Any,
+    shape_out: tuple[int, int],
+    delete_files: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Build several feature maps in ONE pass: each frame is read, sliced into every
+    needed band, reprojected per band, then (optionally) deleted.
+
+    For each feature's line band the per-pixel centre wavelength of the contributing
+    samples is mosaicked too (``line_wavelength_um``), for banding assessment.
+    Returns ``{feature_name: result}``; each result has ``map``, ``coverage`` (line),
+    ``coverage_cont_lo``/``_hi``, the three band mosaics, ``kind`` and
+    ``uncorrected=True``.
+    """
+    bands = feature_bands(features)
+    layers: dict[str, list[np.ndarray]] = {k: [] for k in bands}
+    wl_layers: dict[str, list[np.ndarray]] = {k: [] for k in bands if k.endswith(":line")}
+    n_frames = 0
+    for item in paths_or_frames:
+        fr = item if isinstance(item, SpherexL2Frame) else read_spherex_l2(Path(item))
+        n_frames += 1
+        if fr.wavelength_um is not None:
+            for key, (lo, hi) in bands.items():
+                sl = slice_frame_by_wavelength(fr, lo, hi)
+                if not np.isfinite(sl).any():
+                    continue
+                layers[key].append(reproject_slice(sl, fr.wcs, target_wcs, shape_out)
+                                   .astype(np.float32))
+                if key in wl_layers:
+                    wl = np.where(np.isfinite(sl), fr.wavelength_um, np.nan)
+                    wl_layers[key].append(reproject_slice(wl, fr.wcs, target_wcs, shape_out)
+                                          .astype(np.float32))
+        if delete_files and not isinstance(item, SpherexL2Frame):
+            Path(item).unlink(missing_ok=True)
+        if n_frames % 25 == 0:
+            log.info("processed %d frames; samples per band: %s", n_frames,
+                     {k: len(v) for k, v in layers.items()})
+
+    def mosaic(key: str) -> tuple[np.ndarray, np.ndarray]:
+        if not layers[key]:
+            log.warning("band %s %.3f–%.3f µm: no samples", key, *bands[key])
+            return np.full(shape_out, np.nan), np.zeros(shape_out, int)
+        return mosaic_sigma_clip(np.stack(layers[key]))
+
+    out: dict[str, dict[str, Any]] = {}
+    for f in features:
+        line, cov = mosaic(f"{f.name}:line")
+        c_lo, cov_lo = mosaic(f"{f.name}:cont_lo")
+        c_hi, cov_hi = mosaic(f"{f.name}:cont_hi")
+        wl_stack = wl_layers[f"{f.name}:line"]
+        with np.errstate(invalid="ignore"), _quiet_nanmean():
+            wl_mean = (np.nanmean(np.stack(wl_stack), axis=0) if wl_stack
+                       else np.full(shape_out, np.nan))
+        args = (line, c_lo, c_hi, f.line_um, f.cont_lo_um, f.cont_hi_um)
+        data = optical_depth(*args) if f.kind == "tau" else emission_map(*args)
+        out[f.name] = {"map": data, "coverage": cov, "coverage_cont_lo": cov_lo,
+                       "coverage_cont_hi": cov_hi, "line": line, "cont_lo": c_lo,
+                       "cont_hi": c_hi, "line_wavelength_um": wl_mean, "kind": f.kind,
+                       "feature": f.name, "uncorrected": True, "n_frames": n_frames}
+    return out
+
+
+def write_feature_png(result: Mapping[str, Any], target_wcs: Any, path: Path,
+                      title: str = "") -> Path:
+    """Quick-look PNG: feature map (robust stretch) beside its line-band coverage."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    data = np.asarray(result["map"], float)
+    finite = data[np.isfinite(data)]
+    lo, hi = (np.percentile(finite, [2, 98]) if finite.size else (0.0, 1.0))
+    cmap = "magma" if result["kind"] == "emission" else "viridis"
+    fig = plt.figure(figsize=(12, 5.4))
+    ax1 = fig.add_subplot(1, 2, 1, projection=target_wcs)
+    im = ax1.imshow(data, origin="lower", vmin=lo, vmax=hi, cmap=cmap)
+    fig.colorbar(im, ax=ax1, label="τ (uncorrected)" if result["kind"] == "tau"
+                 else "MJy/sr (continuum-subtracted, uncorrected)")
+    ax1.set_xlabel("Galactic l")
+    ax1.set_ylabel("Galactic b")
+    ax1.set_title(title or result["feature"])
+    ax2 = fig.add_subplot(1, 2, 2, projection=target_wcs)
+    cov = np.minimum(np.minimum(result["coverage"], result.get("coverage_cont_lo",
+                                                               result["coverage"])),
+                     result.get("coverage_cont_hi", result["coverage"]))
+    im2 = ax2.imshow(cov, origin="lower", cmap="gray")
+    fig.colorbar(im2, ax=ax2, label="samples (min over line / continua)")
+    ax2.set_xlabel("Galactic l")
+    ax2.set_ylabel(" ")
+    ax2.set_title("coverage")
+    fig.tight_layout()
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
     return path
 
 
@@ -757,13 +908,17 @@ def to_fita_layer(data: np.ndarray, target_wcs: Any, wavelength_um: float, name:
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Command-line entry: collections | discover | fetch | cube."""
+    """Command-line entry: collections | discover | fetch | cube | map."""
     p = argparse.ArgumentParser(prog="python -m uranodyne.pipeline.irsa",
                                 description="SPHEREx/Euclid DR1 retrieval from IRSA")
-    p.add_argument("action", choices=["collections", "discover", "fetch", "cube"])
+    p.add_argument("action", choices=["collections", "discover", "fetch", "cube", "map"])
     p.add_argument("--config", type=Path, default=None)
     p.add_argument("--max-frames", type=int, default=None)
     p.add_argument("--filter", default="spherex", help="collections filter text")
+    p.add_argument("--features", default=None,
+                   help="map: comma list, e.g. CO2,PAH (default: config irsa.spherex.features)")
+    p.add_argument("--keep-files", action="store_true",
+                   help="map: keep downloaded cutouts (default: delete after use)")
     a = p.parse_args(argv)
 
     cfg = load_config(a.config)
@@ -802,6 +957,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                      np.round(wav, 3).tolist(), "inside" if inside else "outside", x, y,
                      info["BLANKCH"] or "none")
         return 0
+    if a.action == "map":
+        return _run_map(a, cfg, sx, table, ra, dec, size, cache)
     for row in table[:n]:
         url = spherex_cutout_url(str(row["access_url"]), ra, dec, size, sx["cutout_template"])
         path = download_cached(url, cache, retries=int(sx["retries"]))
@@ -810,6 +967,50 @@ def main(argv: Sequence[str] | None = None) -> int:
               f"{np.nanmin(fr.wavelength_um):.3f}–{np.nanmax(fr.wavelength_um):.3f} µm")
         log.info("%s: %s, λ %s, fit-masked %.1f%%", path.name, fr.image.shape, wr,
                  100 * fr.fit_mask.mean())
+    return 0
+
+
+def _run_map(a: argparse.Namespace, cfg: Mapping[str, Any], sx: Mapping[str, Any],
+             table: Any, ra: float, dec: float, size: float, cache: Path) -> int:
+    """CLI ``map``: stream every needed frame once and write FITS + PNG per feature."""
+    feat_table = FEATURES_DR1_NARROW if sx.get("narrow_ranges", True) else FEATURES
+    names = (a.features.split(",") if a.features
+             else list(sx.get("features", ["H2O", "CO2", "CO", "PAH"])))
+    feats = [feat_table[n.strip()] for n in names]
+    rows = rows_for_bands(table, feature_bands(feats))
+    if a.max_frames:
+        rows = rows[: a.max_frames]
+    log.info("map %s: %d of %d frames have a detector covering the needed bands",
+             [f.name for f in feats], len(rows), len(table))
+    target_wcs, shape = galactic_target_wcs(ra, dec, size)
+
+    def paths() -> Iterable[Path]:
+        for i, row in enumerate(rows, 1):
+            url = spherex_cutout_url(str(row["access_url"]), ra, dec, size,
+                                     sx["cutout_template"])
+            try:
+                yield download_cached(url, cache, retries=int(sx["retries"]))
+            except Exception as exc:  # noqa: BLE001 - skip one bad frame, keep the map
+                log.warning("frame %d/%d skipped: %s", i, len(rows), exc)
+
+    results = build_feature_maps(paths(), feats, target_wcs, shape,
+                                 delete_files=not a.keep_files)
+    out_dir = Path((cfg.get("paths") or {}).get("output_dir", "output")) / "spherex"
+    stem = str(cfg["target"].get("name", "target")).replace(" ", "_")
+    for name, res in results.items():
+        fits_path = write_feature_fits(res, target_wcs,
+                                       out_dir / f"{stem}_{name}_{res['kind']}_dr1.fits",
+                                       collection=sx["collection"])
+        png = write_feature_png(res, target_wcs, fits_path.with_suffix(".png"),
+                                title=f"{cfg['target'].get('name', '')} {name} "
+                                      f"({res['kind']}, uncorrected) — SPHEREx DR1")
+        cov = np.minimum(np.minimum(res["coverage"], res["coverage_cont_lo"]),
+                         res["coverage_cont_hi"])
+        finite = np.isfinite(res["map"])
+        log.info("%s: %s, %s; covered %.0f%% of field, median samples %.0f; map median %.4g",
+                 name, fits_path, png.name, 100 * finite.mean(),
+                 np.median(cov[cov > 0]) if (cov > 0).any() else 0,
+                 np.nanmedian(res["map"]) if finite.any() else float("nan"))
     return 0
 
 
