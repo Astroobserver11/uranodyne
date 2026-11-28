@@ -73,6 +73,9 @@ irsa:
     retries: 4
     features: [H2O, CO2, CO, PAH]       # see irsa.FEATURES / FEATURES_DR1_NARROW
     narrow_ranges: true       # DR1 has >=2 passes: sample features near LVF peak
+    map_scale: 2.0            # feature maps: width = target.field_arcmin x map_scale (120')
+    survey_root: null         # e.g. "D:/SPHEREx survey" (18 TB); null -> data/spherex_survey
+    reuse_dirs: []            # folders with already-downloaded L2 files to reuse
   euclid:
     enabled: false            # Rho Oph (b~+17 deg) is outside the Euclid Wide footprint
     bucket: nasa-irsa-euclid-dr1
