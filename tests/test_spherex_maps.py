@@ -112,7 +112,7 @@ def test_striping_verdicts() -> None:
     cov = np.full((n, n), 4)
     prod = {"map": 0.5 - 2.0 * np.abs(lam - 4.27) + noise}
     d = spherex_maps.striping_diagnostics(feat, prod, _mos_for(feat, prod["map"], cov, lam))
-    assert d["verdict"].startswith("banding")
+    assert d["verdict"].startswith("banding"), d
     # coverage: tau tracks the number of samples, wavelength flat
     lam2 = np.full((n, n), 4.27) + rng.normal(0, 1e-4, (n, n))
     cov2 = 2 + 2 * stripes

@@ -349,21 +349,50 @@ def _corr(x: np.ndarray, y: np.ndarray) -> float:
     return float(np.corrcoef(x[ok], y[ok])[0, 1])
 
 
+def _binned(a: np.ndarray, k: int) -> np.ndarray:
+    """NaN-median k×k block binning (k = 1 returns the input as float)."""
+    a = np.asarray(a, float)
+    if k <= 1:
+        return a
+    n0, n1 = (a.shape[0] // k) * k, (a.shape[1] // k) * k
+    b = a[:n0, :n1].reshape(n0 // k, k, n1 // k, k)
+    with np.errstate(all="ignore"):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return np.nanmedian(b, axis=(1, 3))
+
+
 def striping_diagnostics(feat: irsa.SpectralFeature, product: Mapping[str, Any],
                          mos: Mapping[str, Mapping[str, np.ndarray]]) -> dict[str, Any]:
-    """Attribute small-scale stripes in a feature map to coverage or to banding.
+    """Attribute stripes in a feature map to coverage or to LVF banding, at two scales.
 
-    High-passes the map, the line band's coverage and its sampled-wavelength
-    offset from the feature centre, and correlates them. Banding predicts the map
-    tracks |λ_sampled − λ_feature|; coverage striping predicts it tracks coverage.
+    The map, the line band's coverage and |λ_sampled − λ_feature| are high-passed and
+    correlated. Banding predicts the map tracks the wavelength offset; coverage
+    striping (too few overlapping frames to average out per-frame offsets) predicts it
+    tracks coverage. Large maps are 8×8-binned and measured at ~4′ and ~17′ over the
+    faintest 70 % of pixels (bright nebulosity would dominate otherwise); small maps
+    are measured at full resolution.
     """
     b = feature_bands(feat)
     line = mos[b["line"].name]
-    hp_map = _highpass(np.asarray(product["map"], float))
-    hp_cov = _highpass(line["coverage"].astype(float))
-    hp_dl = _highpass(np.abs(line["lambda"] - feat.line_um))
     cov = line["coverage"]
     filled = cov > 0
+    big = min(cov.shape) >= 800
+    k, scales = (8, (5, 21)) if big else (1, (31,))
+    m = _binned(product["map"], k)
+    c = _binned(cov.astype(float), k)
+    dl = _binned(np.abs(line["lambda"] - feat.line_um), k)
+    mask = np.isfinite(m)
+    if big:
+        mask &= m < np.nanpercentile(m, 70)
+    corr_cov, corr_lam = [], []
+    for sc in scales:
+        hm = _highpass(m, sc)
+        corr_cov.append(_corr(np.where(mask, hm, np.nan), _highpass(c, sc)))
+        corr_lam.append(_corr(np.where(mask, hm, np.nan), _highpass(dl, sc)))
+    pix = k * irsa.SPHEREX_PIXEL_SCALE_ARCSEC / 60.0
     res = {
         "feature": feat.name,
         "line_band_um": list(feat.band_um),
@@ -373,24 +402,41 @@ def striping_diagnostics(feat: irsa.SpectralFeature, product: Mapping[str, Any],
                              int(np.percentile(cov[filled], 95))] if filled.any() else [0, 0],
         "lambda_sampled_offset_um_median": float(np.nanmedian(np.abs(line["lambda"]
                                                                      - feat.line_um))),
-        "corr_map_vs_coverage": round(_corr(hp_map, hp_cov), 3),
-        "corr_map_vs_lambda_offset": round(_corr(hp_map, hp_dl), 3),
+        "scales_arcmin": [round(sc * pix, 1) for sc in scales],
+        "corr_map_vs_coverage": [round(v, 3) for v in corr_cov],
+        "corr_map_vs_lambda_offset": [round(v, 3) for v in corr_lam],
         "single_sample_pct": round(100 * float(np.mean(cov[filled] < 3)), 1)
         if filled.any() else 100.0,
     }
-    cc, cl = abs(res["corr_map_vs_coverage"]), abs(res["corr_map_vs_lambda_offset"])
+    cc = float(np.nanmax(np.abs(corr_cov))) if np.isfinite(corr_cov).any() else np.nan
+    cl = float(np.nanmax(np.abs(corr_lam))) if np.isfinite(corr_lam).any() else np.nan
     if np.isnan(cc) and np.isnan(cl):
         verdict = "undetermined (too few pixels)"
     elif cl > max(0.2, 1.5 * cc):
         verdict = "banding (LVF sampling): stripes follow the sampled wavelength"
     elif cc > max(0.2, 1.5 * cl):
-        verdict = "coverage: stripes follow the number of samples / frame edges"
+        verdict = ("coverage: stripes follow the number of overlapping frames "
+                   "(per-frame offsets not averaged out)")
     elif max(cc, cl) < 0.1:
-        verdict = "no significant stripe signal at small scales"
+        verdict = "no significant stripe signal"
     else:
         verdict = "mixed: both coverage and LVF sampling contribute"
     res["verdict"] = verdict
     return res
+
+
+def diagnose_fits(path: Path, feat: irsa.SpectralFeature) -> dict[str, Any]:
+    """Re-run ``striping_diagnostics`` on a written feature MEF (no frames needed)."""
+    from astropy.io import fits
+
+    b = feature_bands(feat)
+    with fits.open(Path(path)) as h:
+        prod = {"map": h[0].data.astype(float)}
+        mos = {b[key].name: {"mosaic": h[key.upper()].data.astype(float),
+                             "coverage": h[f"{key.upper()}_COV"].data.astype(int),
+                             "lambda": h[f"{key.upper()}_LAM"].data.astype(float)}
+               for key in ("line", "cont_lo", "cont_hi")}
+    return striping_diagnostics(feat, prod, mos)
 
 
 # ── Output ───────────────────────────────────────────────────────────────────

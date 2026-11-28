@@ -261,6 +261,22 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
 - Pending: merge to main so `/plugin install mwvo-spherex --marketplace
   Astroobserver11/uranodyne` works; install on ATOP/BTOP/CTOP; upload zip to claude.ai.
 
+#### Addendum 2026-11-28 (night) — Rho Oph SPHEREx DR1 CO₂ τ and PAH maps, 120′
+- New `pipeline/spherex_maps.py` + `irsa map` CLI: streaming two-pass mosaics, leave-one-out
+  clipping, reuse of local frames/cutouts, nothing deleted; products under
+  `<survey_root>/<field>/{raw data,process data}`.
+- Cloud run (120′ field, Galactic TAN, 6.15″): 445 D4–D6 frames queried, 397 cutouts kept
+  (4.6 GB), 48 no-overlap; CO₂ 280 frames, PAH 255 frames (PAH re-run reused 255/288).
+- Fixes found by the run: PAH needs D4+D5 (red continuum on the detector edge — first run
+  was striped by coverage gaps); CO₂ blue continuum moved off Brα; flag bit 29
+  SATELLITE_HALO; 422 "no overlap" not an error; plain mean±σ clipping cannot reject at
+  DR1 depths → leave-one-out.
+- Striping answer (two-scale correlations, faint 70 %): CO₂ none (|r| ≤ 0.08); PAH follows
+  line-band coverage (r ≈ −0.38 at 4′ and 17′), not banding (r ≈ 0) and not partial
+  processing (all frames DR1 L2 v27). 72 % of PAH pixels have < 3 samples.
+- E: (18 TB) is now on CTOP; production run there into `E:\survey\Rho Ophiuchi\`.
+- Next: per-frame offset matching across overlaps to remove PAH coverage stripes.
+
 ## Pending Work
 
 ### Immediate — before first pipeline run
