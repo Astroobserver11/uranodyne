@@ -21,8 +21,8 @@ description: >-
 
 Reproduce the SPHEREx wide-field spectral-feature mapping of Hora et al. (2026,
 ApJ; arXiv:2603.12390) from public Level-2 images at IRSA — **SPHEREx DR1** by
-default (released Nov 2026; see "DR1 upgrade" below). QR2, Hora's own input, is
-no longer served; use QR3 or DR1 and state the difference. The deliverables
+default (released Nov 2026; see "DR1 upgrade" below), or QR2 when reproducing
+Hora's figures exactly. The deliverables
 are continuum-subtracted line-emission mosaics (3.28um PAH, Bra, H2) and peak
 optical-depth (tau) maps for interstellar ices (H2O, CO2, CO).
 
