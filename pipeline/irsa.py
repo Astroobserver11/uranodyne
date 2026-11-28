@@ -87,7 +87,7 @@ VERIFICATION: dict[str, str] = {
     "cube: no celestial cutouts (HTTP 422); read planes remotely via fsspec": "live",
     "L2 EXTNAMEs IMAGE/FLAGS/VARIANCE/ZODI/EPSF/WCS-WAVE (EPSF, not PSF)": "live",
     "L2 wavelength + bandwidth via WCS key='W' (-TAB); SIP must be disabled": "live",
-    "L2 flag bits 0-19,21 as QR; DR1 adds 20,22-28 (MSKNnnnn/MSKDnnnn keys)": "live",
+    "L2 flag bits 0-19,21 as QR; DR1 adds 20,22-29 (MSKNnnnn/MSKDnnnn keys)": "live",
     "L2 cutout URL syntax ?center=ra,dec&size=deg": "live",
     "euclid bucket nasa-irsa-euclid-dr1 / prefix dr1/ (anonymous S3 ls)": "live",
     "euclid DR1 in SIA2 (euclid_dr1_* collections)": "live",
@@ -104,7 +104,7 @@ FLAG_BITS: dict[str, int] = {
     "MISSING_DATA": 9, "HOT": 10, "COLD": 11, "FULLSAMPLE": 12, "PHANMISS": 14,
     "NONLINEAR": 15, "PERSIST": 17, "OUTLIER": 19, "CROSSTALK": 20, "SOURCE": 21,
     "GHOST": 22, "GHOST_FPA": 23, "GHOST_EXT": 24, "STREAK": 25, "BLOOM": 26,
-    "SNOWBALL": 27, "HALO": 28,
+    "SNOWBALL": 27, "HALO": 28, "SATELLITE_HALO": 29,
 }
 
 
@@ -138,7 +138,7 @@ BAD_BITS: int = _bits(["SUR_ERROR", "NONFUNC", "MISSING_DATA", "HOT", "COLD",
                        "NONLINEAR", "PERSIST"])
 #: DR1 artifact flags: spurious light (ghosts, halos, streaks...), never sky signal.
 ARTIFACT_BITS: int = _bits(["CROSSTALK", "GHOST", "GHOST_FPA", "GHOST_EXT", "STREAK",
-                            "BLOOM", "SNOWBALL", "HALO"])
+                            "BLOOM", "SNOWBALL", "HALO", "SATELLITE_HALO"])
 #: Background mask — also removes source flux, outliers, overflow, transients, artifacts.
 BAD_BITS_BCG: int = (BAD_BITS | ARTIFACT_BITS
                      | _bits(["OVERFLOW", "TRANSIENT", "SOURCE", "OUTLIER"]))
@@ -341,10 +341,11 @@ def download_cached(url: str, cache_dir: Path, retries: int = 4, timeout: float 
             permanent = (isinstance(exc, urllib.error.HTTPError)
                          and 400 <= exc.code < 500 and exc.code != 429)
             if permanent or attempt == retries:
-                tmp.unlink(missing_ok=True)
+                tmp.unlink(missing_ok=True)   # partial download only; never a kept file
                 if permanent:
                     body = exc.read()[:200].decode("utf-8", "replace")
-                    log.error("HTTP %d for %s: %s", exc.code, url, body)
+                    lvl = logging.DEBUG if exc.code == 422 else logging.ERROR
+                    log.log(lvl, "HTTP %d for %s: %s", exc.code, url, body)
                 raise
             wait = 2 ** (attempt + 1)
             log.warning("download failed (%s); retry %d/%d in %ds", exc, attempt + 1,

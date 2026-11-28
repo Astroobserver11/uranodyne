@@ -48,8 +48,10 @@ log = logging.getLogger(__name__)
 REL_FLOOR: float = 0.02
 
 #: Detectors needed per feature (D4 2.42–3.82, D5 3.81–4.43, D6 4.41–5.01 µm).
+#: PAH's red continuum (3.80–3.90 µm) straddles the D4/D5 edge: without D5 about half
+#: of that band is empty and the map is striped by coverage gaps (Rho Oph, 2026-11-28).
 FEATURE_DETECTORS: dict[str, tuple[str, ...]] = {
-    "PAH": ("SPHEREx-D4",),
+    "PAH": ("SPHEREx-D4", "SPHEREx-D5"),
     "H2O": ("SPHEREx-D4",),
     "CO2": ("SPHEREx-D5", "SPHEREx-D6"),
     "CO": ("SPHEREx-D6",),
@@ -183,8 +185,13 @@ def fetch_field_frames(table: Any, ra_deg: float, dec_deg: float, size_arcmin: f
             try:
                 recs[i].update(path=str(fut.result()), source="downloaded")
             except Exception as exc:  # noqa: BLE001
-                recs[i].update(source=f"failed: {exc}")
-                log.error("download failed for %s: %s", recs[i]["stem"], exc)
+                if getattr(exc, "code", None) == 422:
+                    # IRSA: "Arrays do not overlap" — the search circle caught a frame
+                    # whose cutout box misses the field. Expected, not an error.
+                    recs[i].update(source="no-overlap")
+                else:
+                    recs[i].update(source=f"failed: {exc}")
+                    log.error("download failed for %s: %s", recs[i]["stem"], exc)
             if k % 25 == 0 or k == len(todo):
                 log.info("  downloaded %d/%d (%.0f s)", k, len(todo), time.time() - t0)
     return recs
@@ -486,7 +493,8 @@ def run_map(cfg: Mapping[str, Any], features: Sequence[str], scale: float,
     index = index_local_l2(list(reuse_dirs)) if reuse_dirs else {}
     recs = fetch_field_frames(table, ra, dec, size * 1.05, raw_dir, index, workers,
                               int(sx["retries"]), sx["cutout_template"])
-    (out_dir / "frames.json").write_text(json.dumps(recs, indent=1), encoding="utf-8")
+    tag = "_".join(sorted(features))
+    (out_dir / f"frames_{tag}.json").write_text(json.dumps(recs, indent=1), encoding="utf-8")
     good = [r for r in recs if r["path"]]
 
     wcs_out, shape = target_grid(ra, dec, size)
@@ -510,5 +518,13 @@ def run_map(cfg: Mapping[str, Any], features: Sequence[str], scale: float,
                             f"({size:.0f}′, {len(fpaths)} frames, uncorrected)")
         report["features"][feat.name] = {"fits": str(fpath), "png": str(png), **diag}
         log.info("   %s → %s | striping: %s", feat.name, fpath.name, diag["verdict"])
-    (out_dir / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    # Merge with earlier runs so a single-feature re-run never drops other features.
+    rpath = out_dir / "report.json"
+    if rpath.exists():
+        try:
+            old = json.loads(rpath.read_text(encoding="utf-8"))
+            report["features"] = {**old.get("features", {}), **report["features"]}
+        except (OSError, ValueError) as exc:
+            log.warning("could not merge previous report.json: %s", exc)
+    rpath.write_text(json.dumps(report, indent=1), encoding="utf-8")
     return report
