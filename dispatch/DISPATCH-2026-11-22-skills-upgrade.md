@@ -4,6 +4,19 @@
 **From:** cloud session "IRSA data releases exploration", branch `claude/gracious-dijkstra-r5skwm`
 **Priority:** normal · **Action required:** yes (install skill v2; one verification run on ATOP)
 
+## UPDATE 2026-11-28 — cloud live check done
+Dispatch steps 3–6 were run against IRSA from the cloud session (ATOP was not
+reachable). All service facts are confirmed; several corrections are in skill v2
+(re-download `skills/spherex-ice-mapping-v2.zip`):
+QR2 no longer served · PSF extension is `EPSF` · spectral WCS needs `sip = None`
+and also gives bandwidth · DR1 adds artifact flag bits 20, 22–28 · SOURCE flags
+100% of Rho Oph pixels (tiered fallback) · cube = HPX HiPS tiles, no cutouts
+(remote plane reads) · Euclid DR1 *is* in SIA2. Details:
+`docs/irsa-dr1-integration.md` §0.
+
+**ATOP still needs only steps 1, 2, 4 and 5** (env health + one end-to-end run in
+the `uranodyne` conda env). Step 3 and 6 are done.
+
 ## What changed
 1. **Skill `spherex-ice-mapping` → v2 (DR1-aware).**
    - Default input is now SPHEREx DR1 L2 (`spherex_dr1`); QR2 only for exact Hora repro.

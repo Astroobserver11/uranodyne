@@ -61,7 +61,7 @@ context_images:
 
 # ─── IRSA DR1 (SPHEREx / Euclid) — pipeline/irsa.py ──────────────────────────
 # See docs/irsa-dr1-integration.md. Collection names confirmed by IRSA docs
-# search 2026-11-20; cutout_template carried over from the Quick Releases.
+# search 2026-11-20; collections and L2 cutout syntax verified live 2026-11-28.
 irsa:
   spherex:
     enabled: false            # Set true to add SPHEREx DR1 to the run

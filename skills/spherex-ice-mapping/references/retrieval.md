@@ -4,8 +4,10 @@
 SPHEREx L2 spectral images, public at IRSA:
   https://irsa.ipac.caltech.edu/Missions/spherex.html
 - **Default: DR1** — SIA2 collection `spherex_dr1` (all-sky cube: `spherex_dr1_cube`).
-- QR2 (`spherex_qr2`) only to reproduce Hora et al. figures exactly; never mix
-  releases in one mosaic. See dr1_changes.md for confidence tags.
+- QR2 (`spherex_qr2`) is no longer served (live check 2026-11-28); QR3
+  (`spherex_qr3`) remains. Never mix releases in one mosaic.
+- L2 cutouts `<access_url>?center=<ra>,<dec>&size=<deg>` verified (10' ~ 4 MB vs
+  ~63 MB full frame). The cube (HPX tiles) has no cutout service: HTTP 422.
 Explanatory Supplement (Akeson et al. 2025b) documents L2 characteristics.
 
 ## Discovery

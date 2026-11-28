@@ -1,9 +1,34 @@
 # IRSA DR1 Integration — SPHEREx DR1 and Euclid DR1
 
-*Design note, Session 3 (2026-11-22). Module: `pipeline/irsa.py` (Acquire stratum).*
+*Design note, Session 3 (2026-11-22); live-verified 2026-11-28 (§0). Module: `pipeline/irsa.py` (Acquire stratum).*
 
 > FITA answers *"what did the instrument record?"* — this note records what we
 > know about **how IRSA serves the record**, and how sure we are of each fact.
+
+---
+
+## 0. Live verification — 2026-11-28 (cloud session, Rho Oph)
+
+Run against IRSA directly (dispatch steps 3–6). **All service facts below are now confirmed live**;
+only the end-to-end run inside ATOP's conda env remains.
+
+| Check | Result |
+|---|---|
+| SPHEREx collections | `spherex_dr1`, `spherex_dr1_cal`, `spherex_dr1_cube`, `spherex_dr1_deep`, `spherex_qr3`, `spherex_qr3_deep`. **`spherex_qr2` is no longer listed.** |
+| DR1 L2 over Rho Oph (r = 30′) | 515 frames, all 6 detectors (D1–D6); pipeline `l2b-v27`, ~63 MB/frame |
+| Cutout syntax `?center=ra,dec&size=deg` | Works for L2 (10′ cutout ≈ 4 MB) |
+| L2 EXTNAMEs | `IMAGE` (MJy/sr), `FLAGS` (int32), `VARIANCE`, `ZODI`, **`EPSF`** (binary table — not `PSF`), `WCS-WAVE` |
+| Spectral WCS `key='W'` | Works: `WAVE-TAB`, axis 1 = Wavelength, axis 2 = **Bandwidth** (µm). **SIP must be disabled** (`wcs.sip = None`); left on it shifts λ by ~0.007 µm (~20% of a channel) |
+| Flag bits | Declared in-file as `MSKNnnnn`/`MSKDnnnn`. All 14 QR bits unchanged; **DR1 adds** 20 CROSSTALK, 22 GHOST, 23 GHOST_FPA, 24 GHOST_EXT, 25 STREAK, 26 BLOOM, 27 SNOWBALL, 28 HALO |
+| Flag fractions (Rho Oph cutouts) | **SOURCE on 100% of pixels**; HALO 10–14%; TRANSIENT 4–6% → tiered background fallback added |
+| All-sky cube | HiPS order-5 tiles (`hips5_cube/.../NpixNNNNN_cube.fits`), 512×512 px, **12.88″/px**, `RA---HPX`/`DEC--HPX` + `WAVE-TAB`, 102 ch 0.753–4.988 µm, ~321 MB/tile; extensions IMAGE, NHITS, FLAGS, SPECTRAL_CHANNELS, WCS-WAVE; `BLANKCH='D3:17,D4:01'` (all-NaN planes). Rho Oph lies in tile NPIX 10745 |
+| Cube cutouts | **Not supported** (HTTP 422 "lacks WCS data" — HPX). Read planes remotely with fsspec byte ranges (~9 s/plane): `irsa.cube_planes_remote` |
+| Euclid DR1 in SIA2 | **Yes**: `euclid_dr1_wide_DpdMerBksMosaic`, `euclid_dr1_deep_DpdMerBksMosaic`, `euclid_dr1_DpdNirStackedFrame`, `euclid_dr1_DpdVisStackedFrame` |
+| Euclid S3 | Anonymous `ls` of `nasa-irsa-euclid-dr1/dr1/` works: MER, MER_SEG, MOC, NIR, RAW, SIR_COMBINED_SPECTRA, SIR_SCIENCE_FRAME, VIS, VIS_QUAD, … |
+
+Code fixes from this check: SIP disabled for the spectral WCS; per-pixel bandwidth map; DR1 artifact bits
+(masked for fit and background by default); `flag_bits_from_header` cross-checks every file; tiered background
+fallback; no retries on HTTP 4xx; cube read via remote planes. 18 offline tests pass.
 
 ---
 
@@ -21,7 +46,7 @@ wide end, IWW) far better than arcminute-scale blink fields.
 
 ## 2. Confidence key
 
-Every fact below carries one of:
+§3–§4 were written before the live check; where they differ, **§0 wins**. Every fact below carries one of:
 
 - **[S]** — confirmed from IRSA pages surfaced by web search on 2026-11-20
   (summarised, not read in full: direct page fetches were blocked in the cloud

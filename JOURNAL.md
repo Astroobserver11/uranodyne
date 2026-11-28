@@ -231,6 +231,16 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
 - First Rho Oph DR1 H₂O/CO₂/PAH maps once verified.
 - Install skill v2 on all machines.
 
+#### Addendum 2026-11-28 — live IRSA check (PR #1)
+- Ran dispatch steps 3–6 against IRSA from the cloud session (ATOP not attached).
+- Confirmed: DR1 collections (qr2 gone; dr1_deep/dr1_cal new), 515 L2 frames over
+  Rho Oph, cutout syntax, EXTNAMEs (EPSF not PSF), MSKN flag keys, cube = HPX HiPS
+  order-5 tiles 12.88″ (no cutouts), Euclid DR1 in SIA2 + S3.
+- Fixed: SIP disabled for spectral WCS (was shifting λ ~0.007 µm); bandwidth map;
+  DR1 artifact bits masked; per-file flag cross-check; tiered background fallback
+  (SOURCE = 100% in Rho Oph); no retries on HTTP 4xx; remote cube plane reads.
+- Tests 12 → 18, all pass. Remaining: ATOP conda-env end-to-end run.
+
 ## Pending Work
 
 ### Immediate — before first pipeline run

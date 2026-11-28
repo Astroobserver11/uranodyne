@@ -30,7 +30,10 @@ MP = {
     "OVERFLOW": 1, "SUR_ERROR": 2, "NONFUNC": 6, "DICHROIC": 7,
     "MISSING_DATA": 9, "HOT": 10, "COLD": 11, "FULLSAMPLE": 12,
     "PHANMISS": 14, "NONLINEAR": 15, "PERSIST": 17, "OUTLIER": 19,
-    "SOURCE": 21, "TRANSIENT": 0,  # confirm TRANSIENT bit vs supplement
+    "SOURCE": 21, "TRANSIENT": 0,
+    # DR1 artifact bits (live-verified 2026-11-28; read MSKNnnnn keys per file)
+    "CROSSTALK": 20, "GHOST": 22, "GHOST_FPA": 23, "GHOST_EXT": 24, "STREAK": 25,
+    "BLOOM": 26, "SNOWBALL": 27, "HALO": 28,
 }
 def _bit(n: int) -> int: return 1 << int(n)
 
@@ -41,6 +44,12 @@ BAD_BITS = (_bit(MP["SUR_ERROR"]) | _bit(MP["NONFUNC"]) | _bit(MP["MISSING_DATA"
 
 # Background mask: also REMOVES source flux + outliers so the median is not
 # pulled up (over-subtraction guard).
+ARTIFACT_BITS = 0
+for _n in ("CROSSTALK", "GHOST", "GHOST_FPA", "GHOST_EXT", "STREAK", "BLOOM",
+           "SNOWBALL", "HALO"):
+    ARTIFACT_BITS |= _bit(MP[_n])
+BAD_BITS = BAD_BITS | ARTIFACT_BITS   # false light: exclude from fits too
+
 BAD_BITS_BCG = (BAD_BITS | _bit(MP["OVERFLOW"]) | _bit(MP["TRANSIENT"])
                 | _bit(MP["SOURCE"]) | _bit(MP["OUTLIER"]))
 
@@ -72,7 +81,7 @@ def background_median(image: np.ndarray, bkg_mask: np.ndarray) -> float:
 # ----------------------------------------------------------------------------
 COLLECTION_DR1 = "spherex_dr1"        # L2 images, Data Release 1   [confirmed]
 COLLECTION_CUBE = "spherex_dr1_cube"  # all-sky cube, quick-look only [confirmed]
-COLLECTION_QR2 = "spherex_qr2"        # exact Hora reproduction       [carried over]
+COLLECTION_QR3 = "spherex_qr3"        # QR2 is no longer served (2026-11-28)
 
 
 def discover_l2(l_deg, b_deg, box_deg, collection=COLLECTION_DR1):
@@ -101,6 +110,7 @@ def wavelength_map_um(hdul, header, shape):
     from astropy.wcs import WCS
     try:
         w = WCS(header, fobj=hdul, key="W")
+        w.sip = None   # SIP is a sky distortion; the lambda table is per detector pixel
         yy, xx = np.mgrid[0:shape[0], 0:shape[1]]
         lam = np.asarray(w.pixel_to_world_values(xx.ravel(), yy.ravel())[0]).reshape(shape)
         return (lam * u.Unit(w.wcs.cunit[0] or "m")).to_value(u.um)

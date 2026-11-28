@@ -53,3 +53,19 @@ sigma-rejection where a pixel has >=3 samples, to remove cosmic rays, satellite
 tracks, and dead pixels not caught by flags. In aperture photometry, if a source
 aperture contains any bad-flagged pixel in a slice, drop that spectral point
 entirely rather than letting it bias the spectrum.
+
+## DR1 additions (live-verified 2026-11-28)
+DR1 FLAGS headers declare bits as MSKNnnnn (name) / MSKDnnnn (description) —
+read them per file rather than trusting a hard-coded table. New bits:
+
+    CROSSTALK=20  GHOST=22  GHOST_FPA=23  GHOST_EXT=24  STREAK=25
+    BLOOM=26  SNOWBALL=27  HALO=28
+
+These mark false light, never sky signal: add them to BOTH masks for diffuse
+ISM mapping (ARTIFACT_BITS in uranodyne/pipeline/irsa.py).
+
+Tiered fallback (replaces the single-step fallback above for DR1): in Rho Oph
+cutouts SOURCE is set on 100% of pixels, so:
+  1. full background mask;
+  2. drop only SOURCE/OUTLIER, keep detector + artifact + OVERFLOW/TRANSIENT bits;
+  3. finite pixels only (last resort, log a warning).

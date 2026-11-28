@@ -158,3 +158,87 @@ def test_euclid_footprint_warning_for_rho_oph() -> None:
 def test_config_block_defaults() -> None:
     sx = irsa._irsa_cfg({})
     assert sx["collection"] == "spherex_dr1" and sx["cube_collection"] == "spherex_dr1_cube"
+
+
+def test_dr1_artifact_bits_masked_for_fit_and_background() -> None:
+    halo = np.array([1 << irsa.FLAG_BITS["HALO"]], np.uint32)
+    fit, bkg = irsa.make_masks(halo)
+    assert fit[0] and bkg[0]
+    fit_keep, _ = irsa.make_masks(halo, mask_artifacts=False)
+    assert not fit_keep[0]
+
+
+def test_flag_bits_from_header_reads_mskn_and_warns(caplog: pytest.LogCaptureFixture) -> None:
+    hdr = fits.Header()
+    hdr["MSKN0021"], hdr["MSKD0021"] = "SOURCE", "Pixel mapped to a known source"
+    hdr["MSKN0028"] = "HALO"
+    hdr["MSKN0030"] = "NEWBIT"
+    bits = irsa.flag_bits_from_header(hdr)
+    assert bits == {"SOURCE": 21, "HALO": 28, "NEWBIT": 30}
+    assert "NEWBIT" in caplog.text and "SOURCE" not in caplog.text
+
+
+def test_background_tiered_fallback_keeps_detector_mask() -> None:
+    img = np.array([1.0, 2.0, 100.0])
+    src = 1 << irsa.FLAG_BITS["SOURCE"]
+    flags = np.array([src, src, src | (1 << irsa.FLAG_BITS["HOT"])], np.uint32)
+    _, bkg = irsa.make_masks(flags)
+    assert bkg.all()                                   # SOURCE everywhere (Rho Oph case)
+    assert irsa.background_median(img, bkg, flags) == 1.5   # HOT pixel still excluded
+    assert irsa.background_median(img, bkg) == 2.0          # no flags -> finite only
+
+
+def test_wavelength_ignores_sip(tmp_path: Path) -> None:
+    p = _write_l2(tmp_path / "sip.fits")
+    with fits.open(p, mode="update") as h:
+        hd = h["IMAGE"].header
+        hd["CTYPE1"], hd["CTYPE2"] = "RA---TAN-SIP", "DEC--TAN-SIP"
+        hd["A_ORDER"], hd["B_ORDER"] = 2, 2
+        hd["A_2_0"], hd["B_0_2"] = 1e-2, 1e-2           # large distortion
+    fr = irsa.read_spherex_l2(p)
+    assert fr.wavelength_um[0, 4] == pytest.approx(2.70)  # unaffected by SIP
+
+
+def test_http_4xx_not_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import urllib.error
+
+    calls = []
+
+    def fake_urlopen(url: str, timeout: float = 0) -> None:
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 422, "Unprocessable", {}, io.BytesIO(b"lacks WCS"))
+
+    monkeypatch.setattr(irsa.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(irsa.time, "sleep", lambda s: None)
+    with pytest.raises(urllib.error.HTTPError):
+        irsa.download_cached("https://irsa.example/x.fits", tmp_path, retries=4)
+    assert len(calls) == 1
+
+
+def test_read_cube_hpx_wave_tab(tmp_path: Path) -> None:
+    """DR1 cube layout: IMAGE with RA---HPX/DEC--HPX + WAVE-TAB from WCS-WAVE."""
+    n = 6
+    hdr = fits.Header()
+    hdr["WCSAXES"] = 3
+    hdr["CTYPE1"], hdr["CTYPE2"], hdr["CTYPE3"] = "RA---HPX", "DEC--HPX", "WAVE-TAB"
+    hdr["CRPIX1"], hdr["CRPIX2"], hdr["CRPIX3"] = -15359.5, -25599.5, 1
+    hdr["PC1_1"], hdr["PC1_2"] = -0.00274658203125, -0.00274658203125
+    hdr["PC2_1"], hdr["PC2_2"] = 0.00274658203125, -0.00274658203125
+    hdr["CDELT1"], hdr["CDELT2"], hdr["CDELT3"] = 1.0, 1.0, 1
+    hdr["CUNIT1"], hdr["CUNIT2"], hdr["CUNIT3"] = "deg", "deg", "um"
+    hdr["CRVAL1"], hdr["CRVAL2"], hdr["CRVAL3"] = 0.0, 0.0, 1
+    hdr["PV2_1"], hdr["PV2_2"] = 4.0, 3.0
+    hdr["PS3_0"], hdr["PS3_1"], hdr["PS3_2"] = "WCS-WAVE", "WAVELENGTHS", "PLANE"
+    hdr["PV3_3"], hdr["PC3_3"] = 1, 1.0
+    lam = np.linspace(0.753, 4.988, n).astype(np.float32)
+    tab = fits.BinTableHDU.from_columns([
+        fits.Column("PLANE", f"{n}J", array=np.arange(1, n + 1)[None, :]),
+        fits.Column("WAVELENGTHS", f"{n}E", dim=f"(1,{n})", array=lam.reshape(1, n, 1)),
+    ], name="WCS-WAVE")
+    img = fits.ImageHDU(np.zeros((n, 8, 8), np.float32), header=hdr, name="IMAGE")
+    p = tmp_path / "hpx_cube.fits"
+    fits.HDUList([fits.PrimaryHDU(), img, tab]).writeto(p)
+    cube, wav, cw = irsa.read_spherex_cube(p)
+    assert cube.shape == (n, 8, 8) and cw.wcs.ctype[0] == "RA---HPX"
+    assert wav[0] == pytest.approx(0.753, abs=1e-4) and wav[-1] == pytest.approx(4.988, abs=1e-4)

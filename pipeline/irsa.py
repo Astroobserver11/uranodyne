@@ -12,11 +12,9 @@ extragalactic source for MWVO, not an IrenBLink band.
 
 Confidence
 ----------
-Facts about IRSA services are tagged in ``VERIFICATION`` ("search" = confirmed
-from IRSA pages via web search on 2026-11-20; "prior" = carried over from the
-SPHEREx Quick Releases, not re-verified for DR1; "unknown"). See
-``docs/irsa-dr1-integration.md``. Run the ATOP checklist there and update
-``VERIFICATION`` as items are confirmed.
+Facts about IRSA services are tagged in ``VERIFICATION``. All service facts were
+checked live against IRSA on 2026-11-28 (Rho Oph field); only the end-to-end
+run in ATOP's conda env remains. See ``docs/irsa-dr1-integration.md``.
 
 Guardrails
 ----------
@@ -40,6 +38,7 @@ import argparse
 import hashlib
 import logging
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterable, Mapping, Sequence
@@ -53,43 +52,76 @@ log = logging.getLogger(__name__)
 
 # ── Service facts ────────────────────────────────────────────────────────────
 
+#: SIA2 collections as listed by ``Irsa.list_collections(filter='spherex')`` on
+#: 2026-11-28. ``spherex_qr2`` is no longer listed (QR2 superseded).
 SPHEREX_COLLECTIONS: dict[str, str] = {
-    "dr1": "spherex_dr1",            # L2 spectral images, Data Release 1
-    "dr1_cube": "spherex_dr1_cube",  # all-sky spectral cube, 102 channels
+    "dr1": "spherex_dr1",              # L2 spectral images, Data Release 1
+    "dr1_deep": "spherex_dr1_deep",    # deep-field L2 (ecliptic poles)
+    "dr1_cal": "spherex_dr1_cal",      # calibration products
+    "dr1_cube": "spherex_dr1_cube",    # all-sky cube, HiPS order-5 tiles, 102 channels
     "qr3": "spherex_qr3",
-    "qr2": "spherex_qr2",            # Hora et al. 2026 input
+    "qr3_deep": "spherex_qr3_deep",
 }
 SPHEREX_N_CHANNELS: int = 102
 SPHEREX_PIXEL_SCALE_ARCSEC: float = 6.15
+SPHEREX_CUBE_PIXEL_SCALE_ARCSEC: float = 12.88   # HiPS order 5, 512x512 px tiles
 DEFAULT_CUTOUT_TEMPLATE: str = "{url}?center={ra:.6f},{dec:.6f}&size={size_deg:.5f}"
 
 EUCLID_DR1_BUCKET: str = "nasa-irsa-euclid-dr1"
 EUCLID_DR1_PREFIX: str = "dr1/"
 EUCLID_Q1_BUCKET: str = "nasa-irsa-euclid-q1"
+EUCLID_DR1_COLLECTIONS: dict[str, str] = {
+    "wide_mer_mosaic": "euclid_dr1_wide_DpdMerBksMosaic",
+    "deep_mer_mosaic": "euclid_dr1_deep_DpdMerBksMosaic",
+    "nir_stacked": "euclid_dr1_DpdNirStackedFrame",
+    "vis_stacked": "euclid_dr1_DpdVisStackedFrame",
+}
 EUCLID_MIN_ABS_B_DEG: float = 20.0  # below this, warn: outside Euclid Wide footprint
 
+#: "live" = checked against IRSA from a cloud session on 2026-11-28 (Rho Oph);
+#: "search" = IRSA pages via web search 2026-11-20; "unknown" = not yet checked.
 VERIFICATION: dict[str, str] = {
-    "spherex_dr1 collection": "search",
-    "spherex_dr1_cube collection": "search",
-    "spherex_qr3 collection": "search",
-    "spherex_qr2 collection": "prior",
-    "cube has 102 channels": "search",
-    "cube tiling / pixel scale / spectral encoding": "unknown",
-    "L2 EXTNAMEs IMAGE/FLAGS/VARIANCE/ZODI/PSF/WCS-WAVE": "prior",
-    "L2 wavelength via WCS key='W' (-TAB)": "prior",
-    "L2 flag bit positions": "prior",
-    "cutout URL syntax": "prior",
-    "euclid bucket nasa-irsa-euclid-dr1 / prefix dr1/": "search",
-    "euclid DR1 in SIA/TAP/Data Explorer": "unknown",
+    "spherex_dr1 / _dr1_cube / _dr1_deep / _dr1_cal / _qr3 collections": "live",
+    "spherex_qr2 not listed by IRSA SIA2": "live",
+    "cube: HiPS order-5 HPX tiles, 512x512, 12.88 arcsec, WAVE-TAB, 102 ch": "live",
+    "cube: no celestial cutouts (HTTP 422); read planes remotely via fsspec": "live",
+    "L2 EXTNAMEs IMAGE/FLAGS/VARIANCE/ZODI/EPSF/WCS-WAVE (EPSF, not PSF)": "live",
+    "L2 wavelength + bandwidth via WCS key='W' (-TAB); SIP must be disabled": "live",
+    "L2 flag bits 0-19,21 as QR; DR1 adds 20,22-28 (MSKNnnnn/MSKDnnnn keys)": "live",
+    "L2 cutout URL syntax ?center=ra,dec&size=deg": "live",
+    "euclid bucket nasa-irsa-euclid-dr1 / prefix dr1/ (anonymous S3 ls)": "live",
+    "euclid DR1 in SIA2 (euclid_dr1_* collections)": "live",
+    "ATOP conda env end-to-end run": "unknown",
 }
 
 # ── Flag bits and the two-mask rule ──────────────────────────────────────────
 
+#: DR1 L2 flag bits, as declared by MSKNnnnn keywords in the FLAGS header
+#: (checked 2026-11-28). Bits 20 and 22-28 are new artifact flags in DR1.
 FLAG_BITS: dict[str, int] = {
     "TRANSIENT": 0, "OVERFLOW": 1, "SUR_ERROR": 2, "NONFUNC": 6, "DICHROIC": 7,
     "MISSING_DATA": 9, "HOT": 10, "COLD": 11, "FULLSAMPLE": 12, "PHANMISS": 14,
-    "NONLINEAR": 15, "PERSIST": 17, "OUTLIER": 19, "SOURCE": 21,
+    "NONLINEAR": 15, "PERSIST": 17, "OUTLIER": 19, "CROSSTALK": 20, "SOURCE": 21,
+    "GHOST": 22, "GHOST_FPA": 23, "GHOST_EXT": 24, "STREAK": 25, "BLOOM": 26,
+    "SNOWBALL": 27, "HALO": 28,
 }
+
+
+def flag_bits_from_header(header: Any) -> dict[str, int]:
+    """Read ``MSKNnnnn`` flag-name keywords from a FLAGS header as {name: bit}.
+
+    Logs a warning for every name whose bit differs from ``FLAG_BITS`` or that
+    ``FLAG_BITS`` does not know, so a reprocessing that moves bits is noticed.
+    """
+    bits: dict[str, int] = {}
+    for key in header:
+        if key.startswith("MSKN") and key[4:].isdigit():
+            bits[str(header[key]).strip()] = int(key[4:])
+    for name, bit in bits.items():
+        if FLAG_BITS.get(name) != bit:
+            log.warning("flag %s is bit %d in file but %s in FLAG_BITS", name, bit,
+                        FLAG_BITS.get(name))
+    return bits
 
 
 def _bits(names: Iterable[str]) -> int:
@@ -103,28 +135,45 @@ def _bits(names: Iterable[str]) -> int:
 #: Fit / signal mask — detector-untrustworthy pixels only (keeps source flux).
 BAD_BITS: int = _bits(["SUR_ERROR", "NONFUNC", "MISSING_DATA", "HOT", "COLD",
                        "NONLINEAR", "PERSIST"])
-#: Background mask — also removes source flux, outliers, overflow, transients.
-BAD_BITS_BCG: int = BAD_BITS | _bits(["OVERFLOW", "TRANSIENT", "SOURCE", "OUTLIER"])
+#: DR1 artifact flags: spurious light (ghosts, halos, streaks...), never sky signal.
+ARTIFACT_BITS: int = _bits(["CROSSTALK", "GHOST", "GHOST_FPA", "GHOST_EXT", "STREAK",
+                            "BLOOM", "SNOWBALL", "HALO"])
+#: Background mask — also removes source flux, outliers, overflow, transients, artifacts.
+BAD_BITS_BCG: int = (BAD_BITS | ARTIFACT_BITS
+                     | _bits(["OVERFLOW", "TRANSIENT", "SOURCE", "OUTLIER"]))
 
 
-def make_masks(flags: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def make_masks(flags: np.ndarray, mask_artifacts: bool = True
+               ) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(fit_mask, bkg_mask)``; True means the pixel is excluded.
 
     SOURCE and OUTLIER appear only in the background mask: real source flux is
-    signal for a fit but a contaminant for a background median.
+    signal for a fit but a contaminant for a background median. DR1 artifact
+    bits (ghost, halo, streak, ...) add false light, so for diffuse ISM mapping
+    they are excluded from the fit mask too unless ``mask_artifacts=False``.
     """
     f = np.asarray(flags).astype(np.uint32)
-    return (f & np.uint32(BAD_BITS)) != 0, (f & np.uint32(BAD_BITS_BCG)) != 0
+    fit_bits = BAD_BITS | (ARTIFACT_BITS if mask_artifacts else 0)
+    return (f & np.uint32(fit_bits)) != 0, (f & np.uint32(BAD_BITS_BCG)) != 0
 
 
-def background_median(image: np.ndarray, bkg_mask: np.ndarray) -> float:
-    """Median background with the over-mask fallback.
+def background_median(image: np.ndarray, bkg_mask: np.ndarray,
+                      flags: np.ndarray | None = None) -> float:
+    """Median background with a tiered over-mask fallback.
 
-    In bright extended ISM fields the official masks can remove every pixel;
-    then flag masking is dropped (finite pixels only) instead of returning NaN.
+    In bright extended ISM fields the official masks can remove every pixel —
+    in DR1 cutouts of Rho Oph, SOURCE alone is set on 100% of pixels. Fallback
+    order: (1) full background mask; (2) if ``flags`` given, drop only
+    SOURCE/OUTLIER but keep detector and artifact bits; (3) finite pixels only.
     """
     finite = np.isfinite(image)
     good = finite & ~bkg_mask
+    if not good.any() and flags is not None:
+        relaxed = BAD_BITS | ARTIFACT_BITS | _bits(["OVERFLOW", "TRANSIENT"])
+        good = finite & ((np.asarray(flags).astype(np.uint32) & np.uint32(relaxed)) == 0)
+        if good.any():
+            log.info("background: SOURCE/OUTLIER covered every pixel; relaxed to "
+                     "detector + artifact bits")
     if not good.any():
         log.warning("background: flag mask removed every pixel; using finite pixels only")
         good = finite
@@ -283,8 +332,13 @@ def download_cached(url: str, cache_dir: Path, retries: int = 4, timeout: float 
             log.info("downloaded %s (%.1f MB)", target.name, target.stat().st_size / 1e6)
             return target
         except Exception as exc:
-            if attempt == retries:
+            permanent = (isinstance(exc, urllib.error.HTTPError)
+                         and 400 <= exc.code < 500 and exc.code != 429)
+            if permanent or attempt == retries:
                 tmp.unlink(missing_ok=True)
+                if permanent:
+                    body = exc.read()[:200].decode("utf-8", "replace")
+                    log.error("HTTP %d for %s: %s", exc.code, url, body)
                 raise
             wait = 2 ** (attempt + 1)
             log.warning("download failed (%s); retry %d/%d in %ds", exc, attempt + 1,
@@ -308,6 +362,7 @@ class SpherexL2Frame:
     header: Any
     path: Path | None = None
     meta: dict[str, Any] = field(default_factory=dict)
+    bandwidth_um: np.ndarray | None = None  # per-pixel bandwidth (DR1 -TAB axis 2)
 
     @property
     def fit_mask(self) -> np.ndarray:
@@ -339,24 +394,48 @@ def _to_um(values: np.ndarray, unit: Any) -> np.ndarray:
     return (np.asarray(values, dtype=float) * unit).to_value(u.um)
 
 
-def spherex_wavelength_map(hdul: Any, header: Any, shape: tuple[int, int]) -> np.ndarray | None:
-    """Per-pixel central wavelength (µm) from the alternate spectral WCS ``key='W'``.
+def spherex_spectral_maps(hdul: Any, header: Any, shape: tuple[int, int]
+                          ) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """Per-pixel central wavelength and bandwidth (µm) from the spectral WCS ``key='W'``.
 
-    Returns None (and warns) if the spectral WCS cannot be evaluated; callers
-    must not substitute a guessed wavelength.
+    DR1 L2 headers carry SIP sky-distortion keywords that astropy would also
+    apply to the alternate WCS; the wavelength table is indexed by detector
+    pixel, so SIP is disabled before evaluation (it shifts λ by ~0.007 µm,
+    ~20% of a channel, if left on). Returns ``(None, None)`` and warns if the
+    spectral WCS cannot be evaluated — callers must not guess a wavelength.
     """
+    import warnings
+
     from astropy.wcs import WCS
 
     try:
-        wcs_w = WCS(header, fobj=hdul, key="W")
+        astropy_log = logging.getLogger("astropy")
+        level = astropy_log.level
+        astropy_log.setLevel(logging.WARNING)   # SIP notice is logged at INFO
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                wcs_w = WCS(header, fobj=hdul, key="W")
+        finally:
+            astropy_log.setLevel(level)
+        wcs_w.sip = None
         ny, nx = shape
         yy, xx = np.mgrid[0:ny, 0:nx]
         world = wcs_w.pixel_to_world_values(xx.ravel(), yy.ravel())
-        wav = np.asarray(world[0] if isinstance(world, (tuple, list)) else world, dtype=float)
-        return _to_um(wav.reshape(shape), wcs_w.wcs.cunit[0])
+        axes = list(world) if isinstance(world, (tuple, list)) else [world]
+        wav = _to_um(np.asarray(axes[0]).reshape(shape), wcs_w.wcs.cunit[0])
+        bw = None
+        if len(axes) > 1 and "band" in str(wcs_w.wcs.cname[1]).lower():
+            bw = _to_um(np.asarray(axes[1]).reshape(shape), wcs_w.wcs.cunit[1])
+        return wav, bw
     except Exception as exc:  # noqa: BLE001
         log.warning("spectral WCS (key='W') unavailable: %s — wavelength map is None", exc)
-        return None
+        return None, None
+
+
+def spherex_wavelength_map(hdul: Any, header: Any, shape: tuple[int, int]) -> np.ndarray | None:
+    """Per-pixel central wavelength (µm); see ``spherex_spectral_maps``."""
+    return spherex_spectral_maps(hdul, header, shape)[0]
 
 
 def read_spherex_l2(path: Path, subtract_zodi: bool = True) -> SpherexL2Frame:
@@ -378,11 +457,12 @@ def read_spherex_l2(path: Path, subtract_zodi: bool = True) -> SpherexL2Frame:
         flags_hdu = _hdu(hdul, "FLAGS", 2)
         flags = (np.asarray(flags_hdu.data).astype(np.uint32) if flags_hdu is not None
                  else np.zeros(image.shape, np.uint32))
+        file_bits = flag_bits_from_header(flags_hdu.header) if flags_hdu is not None else {}
         var_hdu = _hdu(hdul, "VARIANCE", None)
         variance = np.asarray(var_hdu.data, dtype=float) if var_hdu is not None else None
         zodi_hdu = _hdu(hdul, "ZODI", None)
         zodi = np.asarray(zodi_hdu.data, dtype=float) if zodi_hdu is not None else None
-        wavelength = spherex_wavelength_map(hdul, header, image.shape)
+        wavelength, bandwidth = spherex_spectral_maps(hdul, header, image.shape)
         wcs = WCS(header).celestial
     if subtract_zodi and zodi is not None:
         image = image - zodi
@@ -390,7 +470,9 @@ def read_spherex_l2(path: Path, subtract_zodi: bool = True) -> SpherexL2Frame:
         log.warning("%s: no ZODI extension; image not zodi-subtracted", path.name)
     return SpherexL2Frame(image=image, flags=flags, variance=variance, zodi=zodi, wcs=wcs,
                           wavelength_um=wavelength, header=header, path=path,
-                          meta={"zodi_subtracted": bool(subtract_zodi and zodi is not None)})
+                          meta={"zodi_subtracted": bool(subtract_zodi and zodi is not None),
+                                "flag_bits": file_bits},
+                          bandwidth_um=bandwidth)
 
 
 # ── Slicing, reprojection, mosaics ───────────────────────────────────────────
@@ -539,27 +621,66 @@ def write_feature_fits(result: Mapping[str, Any], target_wcs: Any, path: Path,
 
 # ── All-sky cube ─────────────────────────────────────────────────────────────
 
-def read_spherex_cube(path: Path) -> tuple[np.ndarray, np.ndarray, Any]:
-    """Read a DR1 cube (or cutout) generically through its FITS WCS.
+def _cube_hdu(hdul: Any) -> Any:
+    """The cube's data HDU: EXTNAME IMAGE if present, else the first 3-D image."""
+    try:
+        return hdul["IMAGE"]
+    except KeyError:
+        pass
+    hdu = next((h for h in hdul if h.is_image and h.header.get("NAXIS") == 3), None)
+    if hdu is None:
+        raise ValueError("no 3-D image HDU in cube file")
+    return hdu
 
-    Returns ``(cube[n_chan, ny, nx], wavelength_um[n_chan], celestial_wcs)``.
-    Raises if no spectral axis is found rather than guessing an encoding.
-    """
-    from astropy.io import fits
+
+def _cube_wcs(hdu: Any, hdul: Any) -> tuple[Any, np.ndarray]:
+    """Return ``(full_wcs, wavelength_um)`` for a cube HDU; refuse to guess."""
     from astropy.wcs import WCS
 
+    w = WCS(hdu.header, fobj=hdul)
+    if not w.has_spectral:
+        raise ValueError("cube WCS has no spectral axis; check DR1 cube docs")
+    n = int(hdu.header["NAXIS3"])
+    spec = w.spectral
+    wav = np.asarray(spec.pixel_to_world_values(np.arange(n)), dtype=float).ravel()
+    return w, _to_um(wav, spec.wcs.cunit[0])
+
+
+def read_spherex_cube(path: Path) -> tuple[np.ndarray, np.ndarray, Any]:
+    """Read a local DR1 cube tile through its FITS WCS (HPX celestial + WAVE-TAB).
+
+    Returns ``(cube[n_chan, ny, nx], wavelength_um[n_chan], celestial_wcs)``.
+    DR1 tiles are ~320 MB; prefer ``cube_planes_remote`` for a few channels.
+    """
+    from astropy.io import fits
+
     with fits.open(Path(path), memmap=False) as hdul:
-        hdu = next((h for h in hdul if h.data is not None and np.ndim(h.data) == 3), None)
-        if hdu is None:
-            raise ValueError(f"{Path(path).name}: no 3-D HDU")
-        w = WCS(hdu.header, fobj=hdul)
-        if not w.has_spectral:
-            raise ValueError("cube WCS has no spectral axis; check DR1 cube docs")
-        cube = np.asarray(hdu.data, dtype=float)
-        n = cube.shape[0]
-        spec = w.spectral
-        wav = np.asarray(spec.pixel_to_world_values(np.arange(n)), dtype=float).ravel()
-        return cube, _to_um(wav, spec.wcs.cunit[0]), w.celestial
+        hdu = _cube_hdu(hdul)
+        w, wav = _cube_wcs(hdu, hdul)
+        return np.asarray(hdu.data, dtype=float), wav, w.celestial
+
+
+def cube_planes_remote(url: str, wavelengths_um: Sequence[float]
+                       ) -> tuple[np.ndarray, np.ndarray, Any, dict[str, Any]]:
+    """Read only the cube planes nearest ``wavelengths_um`` via HTTP byte ranges.
+
+    DR1 cube tiles use the HEALPix (HPX) projection, which IRSA's cutout service
+    does not support (HTTP 422), and are ~320 MB each. fsspec + ``.section``
+    fetches just the header, the WCS-WAVE table and the requested planes.
+
+    Returns ``(planes[k, ny, nx], plane_wavelengths_um[k], celestial_wcs, info)``
+    where ``info`` holds ``BLANKCH`` (all-NaN channels), ``ORDER`` and ``NPIX``.
+    """
+    from astropy.io import fits
+
+    with fits.open(url, use_fsspec=True, lazy_load_hdus=True) as hdul:
+        hdu = _cube_hdu(hdul)
+        w, wav = _cube_wcs(hdu, hdul)
+        idx = [int(np.nanargmin(np.abs(wav - t))) for t in wavelengths_um]
+        planes = np.stack([np.asarray(hdu.section[i, :, :], dtype=float) for i in idx])
+        info = {"BLANKCH": hdul[0].header.get("BLANKCH", ""),
+                "ORDER": hdu.header.get("ORDER"), "NPIX": hdu.header.get("NPIX")}
+        return planes, wav[idx], w.celestial, info
 
 
 def cube_channel(cube: np.ndarray, wavelength_um: np.ndarray, target_um: float) -> tuple[np.ndarray, float]:
@@ -668,18 +789,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     n = a.max_frames or int(sx["max_frames"])
+    if a.action == "cube":
+        # HPX tiles: no cutout service; read a few feature planes remotely instead.
+        targets = [FEATURES[k].line_um for k in ("H2O", "PAH", "CO2")]
+        for row in table[:n]:
+            planes, wav, cw, info = cube_planes_remote(str(row["access_url"]), targets)
+            x, y = cw.world_to_pixel_values(ra, dec)
+            inside = 0 <= x < planes.shape[2] and 0 <= y < planes.shape[1]
+            log.info("tile NPIX %s: planes %s at %s µm; target %s tile (x=%.0f, y=%.0f); "
+                     "blank channels %s", info["NPIX"], planes.shape,
+                     np.round(wav, 3).tolist(), "inside" if inside else "outside", x, y,
+                     info["BLANKCH"] or "none")
+        return 0
     for row in table[:n]:
         url = spherex_cutout_url(str(row["access_url"]), ra, dec, size, sx["cutout_template"])
         path = download_cached(url, cache, retries=int(sx["retries"]))
-        if a.action == "cube":
-            cube, wav, _ = read_spherex_cube(path)
-            log.info("%s: cube %s, %.3f–%.3f µm", path.name, cube.shape, wav.min(), wav.max())
-        else:
-            fr = read_spherex_l2(path)
-            wr = ("none" if fr.wavelength_um is None else
-                  f"{np.nanmin(fr.wavelength_um):.3f}–{np.nanmax(fr.wavelength_um):.3f} µm")
-            log.info("%s: %s, λ %s, fit-masked %.1f%%", path.name, fr.image.shape, wr,
-                     100 * fr.fit_mask.mean())
+        fr = read_spherex_l2(path)
+        wr = ("none" if fr.wavelength_um is None else
+              f"{np.nanmin(fr.wavelength_um):.3f}–{np.nanmax(fr.wavelength_um):.3f} µm")
+        log.info("%s: %s, λ %s, fit-masked %.1f%%", path.name, fr.image.shape, wr,
+                 100 * fr.fit_mask.mean())
     return 0
 
 

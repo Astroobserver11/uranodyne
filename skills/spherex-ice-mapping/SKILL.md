@@ -43,7 +43,8 @@ SPHEREx DR1 changes what is possible. Full detail and confidence tags in
 
 1. **Default input is now DR1 L2** (`collection='spherex_dr1'`). Do **not** mix DR1
    with QR frames in one mosaic — DR1 is reprocessed and its calibration supersedes
-   the QRs. Use `spherex_qr2` only to reproduce Hora's published figures exactly.
+   the QRs. `spherex_qr2` (Hora's input) is no longer served by IRSA; exact
+   reproduction of Hora's figures now means QR3 or DR1 with a stated difference.
 2. **Two full-sky passes → narrower wavelength ranges.** Most fields now have
    >=2 coverages (many >=3), so each feature can be sampled near the LVF response
    peak almost everywhere. Hora's own analysis says banding "largely vanishes" in
@@ -64,9 +65,15 @@ SPHEREx DR1 changes what is possible. Full detail and confidence tags in
    sigma-clipped mosaic -> tau/emission with `uncorrected=True`). Prefer calling it over
    re-implementing; the scaffold `scripts/spherex_linemap.py` mirrors it standalone.
 
-Before a live run, do the 5-minute verification in `references/dr1_changes.md`
-(collection list, EXTNAMEs, flag bits, wavelength WCS) — several L2 details are
-carried over from the QRs and are not yet re-verified for DR1.
+7. **Live-verified DR1 details (2026-11-28)** — must-knows:
+   - Disable SIP on the spectral WCS (`wcs_w.sip = None`) or lambda shifts ~20% of a channel.
+   - The spectral WCS also gives per-pixel **bandwidth** (axis 2) — record it.
+   - New artifact flags (GHOST*, STREAK, BLOOM, SNOWBALL, HALO, CROSSTALK): exclude
+     from both masks for diffuse ISM work; read bit names from `MSKNnnnn` keywords.
+   - In nebular fields SOURCE can flag 100% of pixels: relax SOURCE/OUTLIER first,
+     keep detector + artifact bits, and only then fall back to finite-only.
+   - The cube is HPX HiPS tiles with no cutout service; read planes remotely.
+   Details: `references/dr1_changes.md`.
 
 ## The method is NOT a cube pipeline
 
@@ -109,8 +116,8 @@ point-source tau needs no banding correction and no simulator dependency — the
 clean first win. Do Fig 4-class extended tau maps second, uncorrected.
 
 ### Stage 1 — Discover and retrieve L2 images
-Query IRSA for DR1 L2 spectral images (`spherex_dr1`; `spherex_qr2` for exact Hora
-reproduction) overlapping the target box, via astroquery `Irsa.query_sia` / SIA2. Prefer S3 byte-range cutouts over full-frame downloads. This is the
+Query IRSA for DR1 L2 spectral images (`spherex_dr1`) overlapping the target box,
+via astroquery `Irsa.query_sia` / SIA2. (QR2 is no longer served.) Prefer S3 byte-range cutouts over full-frame downloads. This is the
 same discovery front-end SPIFF uses. See `references/retrieval.md`.
 
 ### Stage 2 — Per-frame WCS handling and reprojection

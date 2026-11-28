@@ -1,5 +1,15 @@
 # SPHEREx DR1 — what changed for ice/PAH mapping
 
+> **Live-verified 2026-11-28** against IRSA (Rho Oph). Corrections to the
+> tables below: `spherex_qr2` is **no longer served**; the PSF extension is
+> `EPSF` (binary table); the spectral WCS has a second axis = **bandwidth**
+> and **SIP must be disabled** before evaluating it (`wcs.sip = None`, else λ
+> shifts ~0.007 µm); DR1 adds artifact flag bits 20, 22–28 (CROSSTALK, GHOST,
+> GHOST_FPA, GHOST_EXT, STREAK, BLOOM, SNOWBALL, HALO), declared in-file as
+> `MSKNnnnn`; the cube is HiPS order-5 HPX tiles (12.88″/px, ~321 MB) with **no
+> cutout service** — read planes via fsspec byte ranges. In Rho Oph, SOURCE is
+> set on 100% of pixels: the over-mask fallback is the normal path there.
+
 Skill v2, 2026-11-22. Confidence tags:
 **[S]** confirmed from IRSA pages via web search (2026-11-20) ·
 **[P]** carried over from the Quick Releases, not re-verified for DR1 ·
@@ -16,7 +26,7 @@ Skill v2, 2026-11-22. Confidence tags:
 | L2 images, DR1 | `spherex_dr1` | [S] |
 | All-sky cube, DR1 | `spherex_dr1_cube` | [S] |
 | L2 QR3 | `spherex_qr3` | [S] |
-| L2 QR2 (Hora input) | `spherex_qr2` | [P] |
+| L2 QR2 (Hora input) | `spherex_qr2` | **not served (live check)** — use QR3 or DR1 |
 
 ```python
 from astroquery.ipac.irsa import Irsa
@@ -24,7 +34,7 @@ results = Irsa.query_sia(pos=(coord, radius), collection='spherex_dr1')   # [S]
 ```
 Routes: astroquery `Irsa`, SIA2, browsable directories, AWS cloud **[S]**.
 
-## L2 file details (all [P] — verify on first DR1 file)
+## L2 file details (verified live 2026-11-28; see box above for corrections)
 - EXTNAMEs: `IMAGE` (MJy/sr), `FLAGS` (uint32), `VARIANCE`, `ZODI`, `PSF`, `WCS-WAVE`.
 - Per-pixel wavelength: `WCS(hdr, fobj=hdul, key='W')` (-TAB lookup in `WCS-WAVE`).
   astropy returns metres for WAVE axes — convert with the WCS's own `cunit`.
