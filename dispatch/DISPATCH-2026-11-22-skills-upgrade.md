@@ -38,8 +38,10 @@ the `uranodyne` conda env). Step 3 and 6 are done.
 ## Actions per machine
 **All (ATOP, BTOP, CTOP):**
 - `git fetch origin claude/gracious-dijkstra-r5skwm`
-- Install the skill: upload `skills/spherex-ice-mapping-v2.zip` in claude.ai → Settings →
-  Capabilities → Skills (replaces v1), **or** copy `skills/spherex-ice-mapping/` over the
+- **Preferred (2026-11-28):** install the Claude Code plugin `mwvo-spherex` (skill v2 +
+  `/spherex-*` commands) — see `claude-plugins/mwvo-spherex/README.md`.
+- Or upload `skills/spherex-ice-mapping-v2.zip` in claude.ai → Settings →
+  Capabilities → Skills (replaces v1), **or** copy `claude-plugins/mwvo-spherex/skills/spherex-ice-mapping/` over the
   local skill folder. Confirm SKILL.md mentions "DR1 upgrade (skill v2)".
 
 **ATOP only (has the `uranodyne` conda env) — one command at a time:**

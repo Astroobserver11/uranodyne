@@ -1,0 +1,15 @@
+{
+  "name": "mwvo",
+  "description": "MWVO (Multi Wave Virtual Observatory) Claude Code plugins for UranoDyne",
+  "owner": {
+    "name": "MWVO"
+  },
+  "plugins": [
+    {
+      "name": "mwvo-spherex",
+      "source": "./claude-plugins/mwvo-spherex",
+      "description": "SPHEREx DR1 ice/PAH mapping skill + UranoDyne IRSA slash commands",
+      "version": "0.1.0"
+    }
+  ]
+}

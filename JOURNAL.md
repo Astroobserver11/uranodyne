@@ -251,6 +251,16 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
   3.033/3.293/4.257 µm from tile NPIX 10745 (target at x=233, y=138).
 - Blockers 1 (conda) and 4 (fita) resolved. Discover table narrowed for the console.
 
+#### Addendum 2026-11-28 (evening) — PR #1 merged; Claude Code plugin
+- PR #1 merged into main (bdd85d4).
+- New Claude Code plugin `mwvo-spherex` 0.1.0 in `claude-plugins/mwvo-spherex/`: skill
+  `spherex-ice-mapping` v2 (moved here — single source) + commands `/spherex-collections`,
+  `/spherex-discover`, `/spherex-fetch`, `/spherex-cube`, `/spherex-verify`.
+- Repo is now a marketplace (`.claude-plugin/marketplace.json`, name `mwvo`). Validated,
+  secret-scanned, and test-installed from a local clone (enabled).
+- Pending: merge to main so `/plugin install mwvo-spherex --marketplace
+  Astroobserver11/uranodyne` works; install on ATOP/BTOP/CTOP; upload zip to claude.ai.
+
 ## Pending Work
 
 ### Immediate — before first pipeline run
