@@ -241,6 +241,16 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
   (SOURCE = 100% in Rho Oph); no retries on HTTP 4xx; remote cube plane reads.
 - Tests 12 → 18, all pass. Remaining: ATOP conda-env end-to-end run.
 
+#### Addendum 2026-11-28 (later) — ATOP verification complete
+- Guided step-by-step on ATOP (Anaconda Prompt). Repo is `C:\Users\astro\uranodyne_repo`
+  (CLAUDE.md path corrected). No `uranodyne` env existed; base conda is healthy.
+- `conda create -n uranodyne python=3.11` → 3.11.15; `pip install -e MWVO_FITA` (1.5.0);
+  `pip install -e ".[irsa,pipeline,dev]"`.
+- Results: 18/18 tests; discover 515 DR1 frames; fetch 2 × 8.8 MB cutouts with λ
+  1.137–1.293 µm (D2) and 3.866–4.055 µm (D5), ~1.5 % fit-masked; cube planes at
+  3.033/3.293/4.257 µm from tile NPIX 10745 (target at x=233, y=138).
+- Blockers 1 (conda) and 4 (fita) resolved. Discover table narrowed for the console.
+
 ## Pending Work
 
 ### Immediate — before first pipeline run

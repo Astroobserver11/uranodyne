@@ -91,7 +91,8 @@ VERIFICATION: dict[str, str] = {
     "L2 cutout URL syntax ?center=ra,dec&size=deg": "live",
     "euclid bucket nasa-irsa-euclid-dr1 / prefix dr1/ (anonymous S3 ls)": "live",
     "euclid DR1 in SIA2 (euclid_dr1_* collections)": "live",
-    "ATOP conda env end-to-end run": "unknown",
+    "ATOP end-to-end (Win11, conda env uranodyne, Py 3.11; tests, discover, "
+    "fetch, cube)": "live 2026-11-28",
 }
 
 # ── Flag bits and the two-mask rule ──────────────────────────────────────────
@@ -783,9 +784,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     coll = sx["cube_collection"] if a.action == "cube" else sx["collection"]
     table = discover_spherex(ra, dec, size / 2.0, collection=coll)
     if a.action == "discover":
-        cols = [c for c in ("obs_id", "energy_bandpassname", "em_min", "em_max", "t_min",
-                            "access_url") if c in table.colnames]
-        table[cols].pprint(max_lines=40, max_width=160)
+        cols = [c for c in ("obs_id", "energy_bandpassname", "em_min", "em_max")
+                if c in table.colnames]
+        table[cols].pprint(max_lines=40, max_width=100)   # fits an 80-120 col console
         return 0
 
     n = a.max_frames or int(sx["max_frames"])

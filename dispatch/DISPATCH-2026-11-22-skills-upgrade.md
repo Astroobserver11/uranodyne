@@ -64,6 +64,6 @@ Append a line below when done:
 
 | Machine | Date | Skill v2 installed | Verification | Notes |
 |---|---|---|---|---|
-| ATOP | | | | |
+| ATOP | 2026-11-28 | pending upload | ✅ new env `uranodyne` (Py 3.11.15); 18/18 tests; discover 515; fetch λ OK (D2 1.137–1.293, D5 3.866–4.055 µm); cube NPIX 10745 | repo at `C:\Users\astro\uranodyne_repo` |
 | BTOP | | | n/a | |
 | CTOP | | | n/a | |
