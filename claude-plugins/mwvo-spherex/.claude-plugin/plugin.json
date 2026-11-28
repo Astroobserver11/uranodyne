@@ -1,0 +1,8 @@
+{
+  "name": "mwvo-spherex",
+  "version": "0.1.0",
+  "description": "MWVO SPHEREx DR1 toolkit: the spherex-ice-mapping skill (v2, DR1, live-verified) plus slash commands that drive UranoDyne's IRSA module (collections, discover, fetch, cube, verify).",
+  "author": { "name": "MWVO" },
+  "homepage": "https://github.com/Astroobserver11/uranodyne",
+  "keywords": ["astronomy", "SPHEREx", "IRSA", "ISM", "ice", "PAH", "MWVO"]
+}

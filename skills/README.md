@@ -1,12 +1,14 @@
 # MWVO skills kept with UranoDyne
 
-Versioned copies of Claude skills that UranoDyne implements, so a skill and the
-code that realises it change together.
+The skill source now lives inside the Claude Code plugin, so the skill, its commands
+and the code that realises it change together:
 
-| Skill | Version | Implemented by | Package |
-|---|---|---|---|
-| `spherex-ice-mapping` | v2 (2026-11-22, SPHEREx DR1) | `pipeline/irsa.py` | `spherex-ice-mapping-v2.zip` |
+| Skill | Version | Source | Implemented by | claude.ai upload |
+|---|---|---|---|---|
+| `spherex-ice-mapping` | v2 (DR1, live-verified 2026-11-28) | `claude-plugins/mwvo-spherex/skills/spherex-ice-mapping/` | `pipeline/irsa.py` | `skills/spherex-ice-mapping-v2.zip` |
 
-Install: claude.ai → Settings → Capabilities → Skills → upload the zip (replaces the
-earlier version), or copy the folder into your local skills directory.
-See `dispatch/DISPATCH-2026-11-22-skills-upgrade.md` for the rollout to ATOP/BTOP/CTOP.
+- **Claude Code (ATOP/BTOP/CTOP):** install the plugin — see `claude-plugins/mwvo-spherex/README.md`.
+- **claude.ai / Claude app:** Settings → Capabilities → Skills → upload the zip.
+
+Rebuild the zip after editing the skill (from the repo root):
+`python -c "import shutil; shutil.make_archive('skills/spherex-ice-mapping-v2','zip','claude-plugins/mwvo-spherex/skills','spherex-ice-mapping')"`

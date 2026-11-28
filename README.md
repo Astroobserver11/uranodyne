@@ -89,3 +89,14 @@ Part of the **MWVO** — the Multi-Wave Virtual Observatory.
 ## Licence
 
 MIT.
+
+## Claude Code plugin
+
+The `mwvo-spherex` plugin (SPHEREx DR1 ice-mapping skill + `/spherex-*` commands) lives in
+`claude-plugins/mwvo-spherex/`. Install it with:
+
+```
+/plugin install mwvo-spherex --marketplace Astroobserver11/uranodyne
+```
+
+See `claude-plugins/mwvo-spherex/README.md` for the local-clone install.

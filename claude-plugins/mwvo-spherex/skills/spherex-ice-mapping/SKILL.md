@@ -3,7 +3,7 @@ name: spherex-ice-mapping
 description: >-
   Build wide-field, continuum-subtracted spectral line maps and ice optical-depth
   maps from SPHEREx Level-2 images — DR1 (Data Release 1, two full-sky passes,
-  collection spherex_dr1) by default, QR2/QR3 for exact reproduction — following the Hora et al. (2026) method
+  collection spherex_dr1) by default, QR3 for comparison (QR2 is no longer served) — following the Hora et al. (2026) method
   for H2O (3.05um), CO2 (4.27um), CO (4.67um) ice absorption and 3.28um PAH / Bra /
   H2 emission across ISM dark clouds (LDN 896, LDN 935, Cygnus X). Use this skill
   whenever the task involves SPHEREx L2 spectral images, ice absorption or optical-depth
