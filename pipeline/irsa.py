@@ -87,7 +87,7 @@ VERIFICATION: dict[str, str] = {
     "cube: no celestial cutouts (HTTP 422); read planes remotely via fsspec": "live",
     "L2 EXTNAMEs IMAGE/FLAGS/VARIANCE/ZODI/EPSF/WCS-WAVE (EPSF, not PSF)": "live",
     "L2 wavelength + bandwidth via WCS key='W' (-TAB); SIP must be disabled": "live",
-    "L2 flag bits 0-19,21 as QR; DR1 adds 20,22-28 (MSKNnnnn/MSKDnnnn keys)": "live",
+    "L2 flag bits 0-19,21 as QR; DR1 adds 20,22-29 (MSKNnnnn/MSKDnnnn keys)": "live",
     "L2 cutout URL syntax ?center=ra,dec&size=deg": "live",
     "euclid bucket nasa-irsa-euclid-dr1 / prefix dr1/ (anonymous S3 ls)": "live",
     "euclid DR1 in SIA2 (euclid_dr1_* collections)": "live",
@@ -104,7 +104,7 @@ FLAG_BITS: dict[str, int] = {
     "MISSING_DATA": 9, "HOT": 10, "COLD": 11, "FULLSAMPLE": 12, "PHANMISS": 14,
     "NONLINEAR": 15, "PERSIST": 17, "OUTLIER": 19, "CROSSTALK": 20, "SOURCE": 21,
     "GHOST": 22, "GHOST_FPA": 23, "GHOST_EXT": 24, "STREAK": 25, "BLOOM": 26,
-    "SNOWBALL": 27, "HALO": 28,
+    "SNOWBALL": 27, "HALO": 28, "SATELLITE_HALO": 29,
 }
 
 
@@ -138,7 +138,7 @@ BAD_BITS: int = _bits(["SUR_ERROR", "NONFUNC", "MISSING_DATA", "HOT", "COLD",
                        "NONLINEAR", "PERSIST"])
 #: DR1 artifact flags: spurious light (ghosts, halos, streaks...), never sky signal.
 ARTIFACT_BITS: int = _bits(["CROSSTALK", "GHOST", "GHOST_FPA", "GHOST_EXT", "STREAK",
-                            "BLOOM", "SNOWBALL", "HALO"])
+                            "BLOOM", "SNOWBALL", "HALO", "SATELLITE_HALO"])
 #: Background mask — also removes source flux, outliers, overflow, transients, artifacts.
 BAD_BITS_BCG: int = (BAD_BITS | ARTIFACT_BITS
                      | _bits(["OVERFLOW", "TRANSIENT", "SOURCE", "OUTLIER"]))
@@ -208,13 +208,18 @@ FEATURES: dict[str, SpectralFeature] = {
     ]
 }
 
-#: Narrower DR1 line ranges: with >=2 passes the feature can be sampled near the
-#: LVF response peak almost everywhere, reducing banding. Use when coverage allows.
+#: DR1 feature set. Narrower line ranges where coverage allows (>=2 passes keep the
+#: feature near the LVF response peak, reducing banding), with two measured fixes
+#: (Rho Oph, 2026-11-28):
+#: - PAH keeps Hora's 3.24-3.34 um: the narrow 3.26-3.31 slice left a median of ONE
+#:   sample per pixel (65% filled) -> single-sample stripes.
+#: - CO2 blue continuum moved from 4.05 to 3.95 um: 4.00-4.10 contains Br-alpha
+#:   (4.052 um), which inflates the continuum (and tau) in HII-region fields.
 FEATURES_DR1_NARROW: dict[str, SpectralFeature] = {
     "H2O": SpectralFeature("H2O", 3.05, (2.98, 3.12), 2.70, 3.60, "tau"),
-    "CO2": SpectralFeature("CO2", 4.27, (4.24, 4.30), 4.05, 4.45, "tau"),
+    "CO2": SpectralFeature("CO2", 4.27, (4.24, 4.30), 3.95, 4.45, "tau"),
     "CO": SpectralFeature("CO", 4.67, (4.64, 4.70), 4.50, 4.85, "tau"),
-    "PAH": SpectralFeature("PAH", 3.28, (3.26, 3.31), 2.77, 3.85, "emission"),
+    "PAH": SpectralFeature("PAH", 3.28, (3.24, 3.34), 2.77, 3.85, "emission"),
     "BrA": FEATURES["BrA"],
 }
 
@@ -336,10 +341,11 @@ def download_cached(url: str, cache_dir: Path, retries: int = 4, timeout: float 
             permanent = (isinstance(exc, urllib.error.HTTPError)
                          and 400 <= exc.code < 500 and exc.code != 429)
             if permanent or attempt == retries:
-                tmp.unlink(missing_ok=True)
+                tmp.unlink(missing_ok=True)   # partial download only; never a kept file
                 if permanent:
                     body = exc.read()[:200].decode("utf-8", "replace")
-                    log.error("HTTP %d for %s: %s", exc.code, url, body)
+                    lvl = logging.DEBUG if exc.code == 422 else logging.ERROR
+                    log.log(lvl, "HTTP %d for %s: %s", exc.code, url, body)
                 raise
             wait = 2 ** (attempt + 1)
             log.warning("download failed (%s); retry %d/%d in %ds", exc, attempt + 1,
@@ -760,10 +766,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Command-line entry: collections | discover | fetch | cube."""
     p = argparse.ArgumentParser(prog="python -m uranodyne.pipeline.irsa",
                                 description="SPHEREx/Euclid DR1 retrieval from IRSA")
-    p.add_argument("action", choices=["collections", "discover", "fetch", "cube"])
+    p.add_argument("action", choices=["collections", "discover", "fetch", "cube", "map"])
     p.add_argument("--config", type=Path, default=None)
     p.add_argument("--max-frames", type=int, default=None)
     p.add_argument("--filter", default="spherex", help="collections filter text")
+    p.add_argument("--features", default="CO2,PAH", help="map: comma list (CO2,PAH,H2O,CO)")
+    p.add_argument("--scale", type=float, default=None,
+                   help="map: field width = config field_arcmin x scale (config map_scale)")
+    p.add_argument("--survey-root", type=Path, default=None,
+                   help="map: folder holding <field name>/raw data and /process data")
+    p.add_argument("--field-name", default=None, help="map: defaults to config target.name")
+    p.add_argument("--reuse-dir", type=Path, action="append", default=[],
+                   help="map: folder with already-downloaded L2 files (repeatable)")
+    p.add_argument("--workers", type=int, default=3, help="map: parallel downloads")
+    p.add_argument("--wide-ranges", action="store_true",
+                   help="map: use Hora/QR2 ranges instead of the DR1 set")
+    p.add_argument("--no-match-offsets", action="store_true",
+                   help="map: skip per-frame background matching (default: match)")
     a = p.parse_args(argv)
 
     cfg = load_config(a.config)
@@ -771,6 +790,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                         format="%(levelname)s %(name)s: %(message)s")
     if a.action == "collections":
         print(list_collections(a.filter))
+        return 0
+
+    if a.action == "map":
+        from . import spherex_maps
+
+        sx0 = _irsa_cfg(cfg)
+        root = a.survey_root or Path(sx0.get("survey_root") or "data/spherex_survey")
+        reuse = list(a.reuse_dir) or [Path(d) for d in (sx0.get("reuse_dirs") or [])]
+        rep = spherex_maps.run_map(
+            cfg, [f.strip() for f in a.features.split(",") if f.strip()],
+            float(a.scale or sx0.get("map_scale", 1.0)), root, a.field_name, reuse,
+            a.workers, a.max_frames, narrow=not a.wide_ranges,
+            match_offsets=not a.no_match_offsets)
+        for name, d in rep["features"].items():
+            log.info("%s: coverage median %.0f, %.1f%% filled, <3 samples %.1f%% | %s",
+                     name, d["coverage_median"], d["pixels_filled_pct"],
+                     d["single_sample_pct"], d["verdict"])
         return 0
 
     tgt = cfg["target"]
