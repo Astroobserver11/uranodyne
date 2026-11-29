@@ -238,10 +238,62 @@ def _reproject_frame(fr: irsa.SpherexL2Frame, wcs_out: Any, shape: tuple[int, in
     return out_img, out_lam
 
 
+def coarse_grid(wcs_out: Any, shape: tuple[int, int], k: int) -> tuple[Any, tuple[int, int]]:
+    """The same projection as ``wcs_out`` with pixels k× larger (for offset solving)."""
+    w = wcs_out.deepcopy()
+    w.wcs.cdelt = np.asarray(w.wcs.cdelt) * k
+    w.wcs.crpix = (np.asarray(w.wcs.crpix) - 0.5) / k + 0.5
+    return w, (int(np.ceil(shape[0] / k)), int(np.ceil(shape[1] / k)))
+
+
+def solve_offsets(samples: Mapping[str, np.ndarray], n_iter: int = 30,
+                  min_overlap: int = 20) -> dict[str, float]:
+    """Per-frame additive offsets that make overlapping frames agree.
+
+    ``samples`` maps frame id → coarse-grid slice (NaN off-band). Model
+    x_f(p) = sky(p) + o_f. Each iteration sets o_f to the median of
+    x_f − sky_others over pixels another frame also covers, where sky_others is the
+    leave-one-out mean of the other frames' offset-corrected values (a frame never
+    "agrees with itself"). Offsets are re-centred to median 0 each iteration, so the
+    mosaic's overall level is kept. Frames with fewer than ``min_overlap`` shared
+    pixels get 0.
+    """
+    ids = list(samples)
+    if len(ids) < 2:
+        return {i: 0.0 for i in ids}
+    x = np.stack([samples[i] for i in ids])            # (F, ny, nx)
+    fin = np.isfinite(x)
+    n = fin.sum(axis=0)
+    o = np.zeros(len(ids))
+    for _ in range(n_iter):
+        y = np.where(fin, x - o[:, None, None], 0.0)
+        tot = y.sum(axis=0)
+        new = np.zeros_like(o)
+        for f in range(len(ids)):
+            ov = fin[f] & (n >= 2)
+            if ov.sum() < min_overlap:
+                continue
+            others = (tot[ov] - y[f][ov]) / (n[ov] - 1)
+            new[f] = float(np.median(x[f][ov] - others))
+        new -= np.median(new[new != 0]) if np.any(new != 0) else 0.0
+        if np.max(np.abs(new - o)) < 1e-6 * (np.nanstd(x[fin]) + 1e-12):
+            o = new
+            break
+        o = new
+    return {i: float(v) for i, v in zip(ids, o)}
+
+
 def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
                      shape: tuple[int, int], sigma: float = 3.0,
-                     mask_artifacts: bool = True) -> dict[str, dict[str, np.ndarray]]:
-    """Two-pass streaming σ-clipped mosaics for ``bands``.
+                     mask_artifacts: bool = True, match_offsets: bool = True,
+                     offset_bin: int = 8) -> dict[str, dict[str, Any]]:
+    """Streaming σ-clipped mosaics for ``bands``, with optional background matching.
+
+    Pass 0 (``match_offsets``): reproject every frame onto an ``offset_bin``× coarser
+    grid and solve one additive offset per frame per band from the overlaps
+    (``solve_offsets``); the offsets are subtracted in passes 1 and 2. This removes
+    the coverage stripes left by per-frame background differences where few frames
+    overlap.
 
     Pass 1: n, Σx, Σx² per pixel. Pass 2: re-read each frame and, where n ≥ 3
     (Hora's ≥3-sample rule), reject a sample lying more than ``sigma`` × the
@@ -254,8 +306,11 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
     acc1 = {b.name: _Acc(shape) for b in bands}
     acc2 = {b.name: _Acc(shape) for b in bands}
     useful: list[Path] = []
+    offsets: dict[str, dict[str, float]] = {b.name: {} for b in bands}
 
-    def frames(pass_paths: Sequence[Path]) -> Iterable[tuple[Path, np.ndarray, np.ndarray]]:
+    def frames(pass_paths: Sequence[Path], grid: tuple[Any, tuple[int, int]] | None = None
+               ) -> Iterable[tuple[Path, np.ndarray, np.ndarray]]:
+        g_wcs, g_shape = grid or (wcs_out, shape)
         for k, p in enumerate(pass_paths, 1):
             try:
                 fr = irsa.read_spherex_l2(Path(p))
@@ -268,10 +323,31 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
             w = fr.wavelength_um
             if not (np.nanmax(w) >= lo and np.nanmin(w) <= hi):
                 continue
-            img, lam = _reproject_frame(fr, wcs_out, shape, mask_artifacts)
+            img, lam = _reproject_frame(fr, g_wcs, g_shape, mask_artifacts)
             if k % 50 == 0:
                 log.info("    frame %d/%d", k, len(pass_paths))
             yield Path(p), img, lam
+
+    if match_offsets:
+        cw, cs = coarse_grid(wcs_out, shape, offset_bin)
+        log.info("pass 0: background matching on a %dx%d grid over %d frames",
+                 cs[1], cs[0], len(paths))
+        coarse: dict[str, dict[str, np.ndarray]] = {b.name: {} for b in bands}
+        for p, img, lam in frames(paths, (cw, cs)):
+            for b in bands:
+                ok = np.isfinite(img) & (lam >= b.lo_um) & (lam <= b.hi_um)
+                if ok.sum() >= 4:
+                    coarse[b.name][str(p)] = np.where(ok, img, np.nan).astype(np.float32)
+        for b in bands:
+            offsets[b.name] = solve_offsets(coarse[b.name])
+            v = np.array(list(offsets[b.name].values()) or [0.0])
+            log.info("  %-12s offsets for %d frames: median |o| %.3g, max |o| %.3g MJy/sr",
+                     b.name, len(v), np.median(np.abs(v)), np.max(np.abs(v)))
+        del coarse
+
+    def corrected(p: Path, img: np.ndarray, b: Band) -> np.ndarray:
+        o = offsets[b.name].get(str(p), 0.0)
+        return img - o if o else img
 
     log.info("pass 1/2 over %d frames", len(paths))
     for p, img, lam in frames(paths):
@@ -279,17 +355,18 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
         for b in bands:
             ok = np.isfinite(img) & (lam >= b.lo_um) & (lam <= b.hi_um)
             if ok.any():
-                acc1[b.name].add(img, lam, ok)
+                acc1[b.name].add(corrected(p, img, b), lam, ok)
                 hit = True
         if hit:
             useful.append(p)
 
     log.info("pass 2/2 over %d contributing frames", len(useful))
-    for _p, img, lam in frames(useful):
+    for p2, img0, lam in frames(useful):
         for b in bands:
-            ok = np.isfinite(img) & (lam >= b.lo_um) & (lam <= b.hi_um)
+            ok = np.isfinite(img0) & (lam >= b.lo_um) & (lam <= b.hi_um)
             if not ok.any():
                 continue
+            img = corrected(p2, img0, b)
             a1 = acc1[b.name]
             # Leave-one-out clipping: compare each sample with the mean/std of the OTHER
             # samples at that pixel (from the pass-1 sums). Plain mean±σ cannot reject a
@@ -310,7 +387,7 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
             mos = np.where(a2.n > 0, a2.s / a2.n, np.nan)
             lam_c = np.where(a2.n > 0, a2.sl / a2.n, np.nan)
         out[b.name] = {"mosaic": mos, "coverage": a1.n.copy(), "kept": a2.n.copy(),
-                       "lambda": lam_c}
+                       "lambda": lam_c, "offsets": offsets[b.name]}
         log.info("  %-12s %.3f–%.3f µm: median coverage %.0f, %.1f%% of pixels filled",
                  b.name, b.lo_um, b.hi_um, np.median(a1.n), 100 * np.mean(a1.n > 0))
     return out
@@ -457,6 +534,7 @@ def write_products(out_dir: Path, wcs_out: Any, feat: irsa.SpectralFeature,
     hdr["SRCCOLL"] = (meta.get("collection", "spherex_dr1"), "IRSA SIA2 collection")
     hdr["NFRAMES"] = (int(meta.get("n_frames", 0)), "frames read")
     hdr["METHOD"] = "Hora+2026 per-exposure; arXiv:2603.12390"
+    hdr["BKGMATCH"] = (bool(meta.get("match_offsets", True)), "per-frame offsets matched")
     hdr["LINEUM"] = (feat.line_um, "[um] feature centre")
     hdus = [fits.PrimaryHDU(np.asarray(product["map"], np.float32), header=hdr)]
     for key, band in feature_bands(feat).items():
@@ -467,7 +545,8 @@ def write_products(out_dir: Path, wcs_out: Any, feat: irsa.SpectralFeature,
         hdus += [fits.ImageHDU(np.asarray(m["mosaic"], np.float32), bh, name=f"{tag}"),
                  fits.ImageHDU(m["coverage"].astype(np.int16), bh, name=f"{tag}_COV"),
                  fits.ImageHDU(np.asarray(m["lambda"], np.float32), bh, name=f"{tag}_LAM")]
-    path = out_dir / f"{meta['field_slug']}_{feat.name}_{feat.kind}_uncorrected.fits"
+    sfx = "_bkgmatched" if meta.get("match_offsets", True) else ""
+    path = out_dir / f"{meta['field_slug']}_{feat.name}_{feat.kind}_uncorrected{sfx}.fits"
     fits.HDUList(hdus).writeto(path, overwrite=True)
     return path
 
@@ -512,7 +591,8 @@ def quicklook_png(path_png: Path, feat: irsa.SpectralFeature, product: Mapping[s
 def run_map(cfg: Mapping[str, Any], features: Sequence[str], scale: float,
             survey_root: Path, field_name: str | None = None,
             reuse_dirs: Sequence[Path] = (), workers: int = 4,
-            max_frames: int | None = None, narrow: bool | None = None) -> dict[str, Any]:
+            max_frames: int | None = None, narrow: bool | None = None,
+            match_offsets: bool = True) -> dict[str, Any]:
     """Discover, fetch/reuse, accumulate and write feature maps for the config target."""
     tgt = cfg["target"]
     ra, dec = float(tgt["ra_deg"]), float(tgt["dec_deg"])
@@ -554,15 +634,24 @@ def run_map(cfg: Mapping[str, Any], features: Sequence[str], scale: float,
                   if r["detector"] in FEATURE_DETECTORS[feat.name]]
         log.info("== %s: %d frames", feat.name, len(fpaths))
         bands = list(feature_bands(feat).values())
-        mos = accumulate_bands(fpaths, bands, wcs_out, shape)
+        mos = accumulate_bands(fpaths, bands, wcs_out, shape, match_offsets=match_offsets)
+        offs = {bn: m.get("offsets", {}) for bn, m in mos.items()}
+        (out_dir / f"offsets_{feat.name}.json").write_text(  # empty when not matched
+            json.dumps({bn: {Path(k).name: v for k, v in d.items()} for bn, d in offs.items()},
+                       indent=1), encoding="utf-8")
         prod = feature_product(feat, mos)
         diag = striping_diagnostics(feat, prod, mos)
-        meta = {"collection": sx["collection"], "n_frames": len(fpaths), "field_slug": slug}
+        meta = {"collection": sx["collection"], "n_frames": len(fpaths), "field_slug": slug,
+                "match_offsets": match_offsets}
         fpath = write_products(out_dir, wcs_out, feat, prod, mos, meta)
-        png = quicklook_png(out_dir / f"{slug}_{feat.name}_quicklook.png", feat, prod, mos,
+        sfx = "_bkgmatched" if match_offsets else ""
+        png = quicklook_png(out_dir / f"{slug}_{feat.name}_quicklook{sfx}.png", feat, prod, mos,
                             wcs_out, f"{field_name} — SPHEREx DR1 {feat.name} "
-                            f"({size:.0f}′, {len(fpaths)} frames, uncorrected)")
-        report["features"][feat.name] = {"fits": str(fpath), "png": str(png), **diag}
+                            f"({size:.0f}′, {len(fpaths)} frames, uncorrected"
+                            f"{', background-matched' if match_offsets else ''})")
+        report["features"][feat.name + sfx] = {"fits": str(fpath), "png": str(png),
+                                         "background_matched": match_offsets,
+                                         "n_frames": len(fpaths), **diag}
         log.info("   %s → %s | striping: %s", feat.name, fpath.name, diag["verdict"])
     # Merge with earlier runs so a single-feature re-run never drops other features.
     rpath = out_dir / "report.json"

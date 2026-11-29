@@ -781,6 +781,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=3, help="map: parallel downloads")
     p.add_argument("--wide-ranges", action="store_true",
                    help="map: use Hora/QR2 ranges instead of the DR1 set")
+    p.add_argument("--no-match-offsets", action="store_true",
+                   help="map: skip per-frame background matching (default: match)")
     a = p.parse_args(argv)
 
     cfg = load_config(a.config)
@@ -799,7 +801,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         rep = spherex_maps.run_map(
             cfg, [f.strip() for f in a.features.split(",") if f.strip()],
             float(a.scale or sx0.get("map_scale", 1.0)), root, a.field_name, reuse,
-            a.workers, a.max_frames, narrow=not a.wide_ranges)
+            a.workers, a.max_frames, narrow=not a.wide_ranges,
+            match_offsets=not a.no_match_offsets)
         for name, d in rep["features"].items():
             log.info("%s: coverage median %.0f, %.1f%% filled, <3 samples %.1f%% | %s",
                      name, d["coverage_median"], d["pixels_filled_pct"],

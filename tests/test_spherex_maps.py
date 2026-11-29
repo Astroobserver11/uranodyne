@@ -119,3 +119,47 @@ def test_striping_verdicts() -> None:
     prod2 = {"map": 0.5 + 0.1 * cov2 + noise}
     d2 = spherex_maps.striping_diagnostics(feat, prod2, _mos_for(feat, prod2["map"], cov2, lam2))
     assert d2["verdict"].startswith("coverage")
+
+
+def test_solve_offsets_recovers_frame_offsets() -> None:
+    rng = np.random.default_rng(2)
+    sky = rng.normal(5.0, 1.0, (30, 30))
+    true = {"a": 0.0, "b": 1.5, "c": -0.7}
+    samples = {}
+    for i, (k, o) in enumerate(true.items()):
+        x = sky + o
+        x[:, : 5 * i] = np.nan                       # partial, staggered overlap
+        samples[k] = x
+    got = spherex_maps.solve_offsets(samples)
+    rel = {k: got[k] - got["a"] for k in got}
+    assert rel["b"] == pytest.approx(1.5, abs=1e-6)
+    assert rel["c"] == pytest.approx(-0.7, abs=1e-6)
+
+
+def test_background_matching_removes_frame_stripes(monkeypatch, tmp_path) -> None:
+    wcs, shape = spherex_maps.target_grid(RA, DEC, 8.0)
+    ny, nx = shape
+    _yy, xx = np.mgrid[0:ny, 0:nx]
+    sky = 10.0 + 0.01 * xx
+    frames = {}
+    # three frames tile the field in vertical strips with overlaps, each with an offset
+    for i, (x0, x1, off) in enumerate([(0, nx * 2 // 3, 0.0), (nx // 3, nx, 2.0),
+                                        (0, nx, -1.0)]):
+        img = sky + off
+        img[:, :x0] = np.nan
+        img[:, x1:] = np.nan
+        if i == 2:
+            img[: ny // 2] = np.nan
+        fr = _frame(img, 4.27, wcs, shape)
+        fr.image = img
+        frames[str(tmp_path / f"s{i}.fits")] = fr
+    monkeypatch.setattr(irsa, "read_spherex_l2", lambda p: frames[str(p)])
+    band = [spherex_maps.Band("t", 4.2, 4.3)]
+    paths = [Path(p) for p in frames]
+    raw = spherex_maps.accumulate_bands(paths, band, wcs, shape, match_offsets=False)["t"]
+    fix = spherex_maps.accumulate_bands(paths, band, wcs, shape, match_offsets=True,
+                                        offset_bin=4)["t"]
+    inner = (slice(5, ny - 5), slice(5, nx - 5))
+    res_raw = np.nanstd((raw["mosaic"] - sky)[inner])
+    res_fix = np.nanstd((fix["mosaic"] - sky)[inner])
+    assert res_fix < 0.1 * res_raw
