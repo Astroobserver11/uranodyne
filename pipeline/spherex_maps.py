@@ -47,6 +47,10 @@ log = logging.getLogger(__name__)
 #: Relative noise floor for leave-one-out clipping (fraction of the others' mean).
 REL_FLOOR: float = 0.02
 
+#: Leave-one-out clipping needs >= 3 OTHER samples to estimate a spread, i.e. n >= 4.
+#: Pixels with n == 3 use the median of their three samples instead.
+MIN_CLIP_SAMPLES: int = 4
+
 #: Detectors needed per feature (D4 2.42–3.82, D5 3.81–4.43, D6 4.41–5.01 µm).
 #: PAH's red continuum (3.80–3.90 µm) straddles the D4/D5 edge: without D5 about half
 #: of that band is empty and the map is striped by coverage gaps (Rho Oph, 2026-11-28).
@@ -305,10 +309,11 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
     the coverage stripes left by per-frame background differences where few frames
     overlap.
 
-    Pass 1: n, Σx, Σx² per pixel. Pass 2: re-read each frame and, where n ≥ 3
-    (Hora's ≥3-sample rule), reject a sample lying more than ``sigma`` × the
-    leave-one-out σ (floored at ``REL_FLOOR`` of the others' mean) from the mean of
-    the other samples. Pixels with n < 3 keep the plain mean. Returns per band
+    Pass 1: n, Σx, Σx² per pixel. Pass 2: re-read each frame and, where n ≥ 4, reject
+    a sample lying more than ``sigma`` × the leave-one-out σ (floored at ``REL_FLOOR``
+    of the others' mean) from the mean of the other samples. Pixels with n = 3 take
+    the median of their three samples (Hora's ≥3-sample rejection, without the bias of
+    a two-sample spread); pixels with n < 3 keep the plain mean. Returns per band
     ``{mosaic, coverage, kept, lambda}``.
     """
     lo = min(b.lo_um for b in bands)
@@ -370,6 +375,14 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
         if hit:
             useful.append(p)
 
+    # Pixels with exactly 3 samples: leave-one-out would judge each sample against only
+    # two others, whose spread is meaningless, and rejected the brightest sample in most
+    # such pixels (median bias -0.06 MJy/sr on Rho Oph PAH, along the coverage strips).
+    # Keep their 3 values and take the median instead (robust to one outlier, unbiased
+    # for symmetric noise).
+    trip = {b.name: (np.full(shape + (3,), np.nan, np.float32), np.zeros(shape, np.int8))
+            for b in bands}
+
     log.info("pass 2/2 over %d contributing frames", len(useful))
     for p2, img0, lam in frames(useful):
         for b in bands:
@@ -381,7 +394,14 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
             # Leave-one-out clipping: compare each sample with the mean/std of the OTHER
             # samples at that pixel (from the pass-1 sums). Plain mean±σ cannot reject a
             # lone outlier at DR1 depths (max z = (n-1)/sqrt(n) = 1.5 for n = 4).
-            clip = ok & (a1.n >= 3)
+            three = ok & (a1.n == 3)
+            if three.any():
+                buf, idx = trip[b.name]
+                yy, xx = np.nonzero(three)
+                kk = np.minimum(idx[yy, xx], 2)
+                buf[yy, xx, kk] = img[yy, xx]
+                idx[yy, xx] += 1
+            clip = ok & (a1.n >= MIN_CLIP_SAMPLES)
             x = np.where(ok, img, 0.0)
             with np.errstate(invalid="ignore", divide="ignore"):
                 m_o = (a1.s - x) / (a1.n - 1)
@@ -396,6 +416,10 @@ def accumulate_bands(paths: Sequence[Path], bands: Sequence[Band], wcs_out: Any,
         with np.errstate(invalid="ignore", divide="ignore"):
             mos = np.where(a2.n > 0, a2.s / a2.n, np.nan)
             lam_c = np.where(a2.n > 0, a2.sl / a2.n, np.nan)
+        buf, idx = trip[b.name]
+        med3 = (a1.n == 3) & (idx == 3)
+        if med3.any():
+            mos[med3] = np.median(buf[med3], axis=1)
         out[b.name] = {"mosaic": mos, "coverage": a1.n.copy(), "kept": a2.n.copy(),
                        "lambda": lam_c, "offsets": offsets[b.name]}
         log.info("  %-12s %.3f–%.3f µm: median coverage %.0f, %.1f%% of pixels filled",

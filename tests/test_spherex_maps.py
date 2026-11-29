@@ -185,3 +185,33 @@ def test_background_matching_removes_frame_stripes(monkeypatch, tmp_path) -> Non
     res_raw = np.nanstd((raw["mosaic"] - sky)[inner])
     res_fix = np.nanstd((fix["mosaic"] - sky)[inner])
     assert res_fix < 0.1 * res_raw
+
+
+def _stack_frames(monkeypatch, tmp_path, values, wcs, shape, lam=4.27):
+    frames = {}
+    for i, v in enumerate(values):
+        frames[str(tmp_path / f"m{i}.fits")] = _frame(v, lam, wcs, shape)
+    monkeypatch.setattr(irsa, "read_spherex_l2", lambda p: frames[str(p)])
+    return [Path(p) for p in frames]
+
+
+def test_three_samples_use_median_not_biased_clip(monkeypatch, tmp_path) -> None:
+    wcs, shape = spherex_maps.target_grid(RA, DEC, 4.0)
+    rng = np.random.default_rng(3)
+    true = 10.0
+    vals = [true + rng.normal(0, 0.5, shape) for _ in range(3)]   # symmetric noise
+    paths = _stack_frames(monkeypatch, tmp_path, vals, wcs, shape)
+    band = [spherex_maps.Band("t", 4.2, 4.3)]
+    m = spherex_maps.accumulate_bands(paths, band, wcs, shape, match_offsets=False)["t"]
+    assert int(m["coverage"][3, 3]) == 3
+    assert np.nanmedian(m["mosaic"]) == pytest.approx(true, abs=0.05)   # no downward bias
+
+
+def test_three_samples_reject_one_outlier(monkeypatch, tmp_path) -> None:
+    wcs, shape = spherex_maps.target_grid(RA, DEC, 4.0)
+    vals = [np.full(shape, 10.0), np.full(shape, 10.2), np.full(shape, 10.0)]
+    vals[1][4, 4] = 900.0
+    paths = _stack_frames(monkeypatch, tmp_path, vals, wcs, shape)
+    band = [spherex_maps.Band("t", 4.2, 4.3)]
+    m = spherex_maps.accumulate_bands(paths, band, wcs, shape, match_offsets=False)["t"]
+    assert m["mosaic"][4, 4] == pytest.approx(10.0)
