@@ -92,6 +92,28 @@ def test_fetch_reuses_full_frames_and_cache(monkeypatch, tmp_path) -> None:
     assert len(calls) == 1 and local.exists()          # nothing deleted
 
 
+def test_no_overlap_is_remembered(monkeypatch, tmp_path) -> None:
+    import io
+    import urllib.error
+
+    from astropy.table import Table
+
+    url = "https://irsa.example/dr1/level2_B0D6_spx_l2b-v27.fits"
+    table = Table({"access_url": [url], "energy_bandpassname": ["SPHEREx-D6"],
+                   "obs_id": ["B0"]})
+    calls = []
+
+    def dl_422(u, cache_dir, retries=4):
+        calls.append(u)
+        raise urllib.error.HTTPError(u, 422, "x", {}, io.BytesIO(b"Arrays do not overlap"))
+
+    monkeypatch.setattr(irsa, "download_cached", dl_422)
+    r1 = spherex_maps.fetch_field_frames(table, RA, DEC, 126.0, tmp_path, {}, workers=1)
+    r2 = spherex_maps.fetch_field_frames(table, RA, DEC, 126.0, tmp_path, {}, workers=1)
+    assert r1[0]["source"] == r2[0]["source"] == "no-overlap"
+    assert len(calls) == 1                              # second run did not ask IRSA again
+
+
 def _mos_for(feat, line_mosaic, coverage, lam):
     b = spherex_maps.feature_bands(feat)
     flat = np.ones_like(line_mosaic)

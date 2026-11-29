@@ -142,6 +142,11 @@ def _is_full_frame(path: Path) -> bool:
         return False
 
 
+def _nooverlap_marker(cached: Path) -> Path:
+    """Small marker file recording that a cutout request does not overlap the field."""
+    return cached.with_suffix(".nooverlap")
+
+
 def fetch_field_frames(table: Any, ra_deg: float, dec_deg: float, size_arcmin: float,
                        raw_dir: Path, local_index: Mapping[str, Path] | None = None,
                        workers: int = 4, retries: int = 4,
@@ -171,6 +176,8 @@ def fetch_field_frames(table: Any, ra_deg: float, dec_deg: float, size_arcmin: f
             cached = raw_dir / irsa._cache_name(url)
             if cached.exists() and cached.stat().st_size > 0:
                 rec.update(path=str(cached), source="reused-cutout")
+            elif _nooverlap_marker(cached).exists():
+                rec.update(source="no-overlap")          # remembered from an earlier run
             else:
                 todo.append((i, url))
         recs.append(rec)
@@ -189,6 +196,9 @@ def fetch_field_frames(table: Any, ra_deg: float, dec_deg: float, size_arcmin: f
                     # IRSA: "Arrays do not overlap" — the search circle caught a frame
                     # whose cutout box misses the field. Expected, not an error.
                     recs[i].update(source="no-overlap")
+                    url_i = dict(todo)[i]
+                    _nooverlap_marker(raw_dir / irsa._cache_name(url_i)).write_text(
+                        url_i + "\n", encoding="utf-8")
                 else:
                     recs[i].update(source=f"failed: {exc}")
                     log.error("download failed for %s: %s", recs[i]["stem"], exc)
