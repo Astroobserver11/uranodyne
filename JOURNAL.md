@@ -277,6 +277,14 @@ Session knowledge files also uploaded to UranoDyne/ folder on Drive.
 - E: (18 TB) is now on CTOP; production run there into `E:\survey\Rho Ophiuchi\`.
 - Next: per-frame offset matching across overlaps to remove PAH coverage stripes.
 
+#### Addendum 2026-11-29 — ATOP production run on E: (18 TB)
+- `irsa map --scale 2 --features CO2,PAH --survey-root E:\survey --reuse-dir E:\survey`
+  → `E:\survey\Rho Ophiuchi\{raw data,process data}`; 445 frames, downloads 1980 s.
+- Results identical to the cloud run: CO₂ 88.1 % filled, median 3 samples, no stripe
+  signal; PAH 87.2 %, median 2, stripes follow coverage.
+- E:\survey already holds 1172 other SPHEREx L2 files (not DR1 v27 product names, so
+  correctly not reused — releases are never mixed). Inventory them before any reuse.
+
 ## Pending Work
 
 ### Immediate — before first pipeline run
